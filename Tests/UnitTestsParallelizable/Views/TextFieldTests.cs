@@ -1477,6 +1477,139 @@ public class TextFieldTests (ITestOutputHelper output) : TestDriverBase
         Assert.Equal ("Hello ", tf.Text);
     }
 
+    // Codex - GPT-5
+    [Fact]
+    public void Mouse_Click_On_Pasted_Wide_Graphemes_PositionsCursorAtGraphemeBoundaries ()
+    {
+        using IApplication app = Application.Create ();
+        app.Init (DriverRegistry.Names.ANSI);
+        app.Driver!.Clipboard = new FakeClipboard ();
+        using Runnable runnable = new ();
+
+        TextField textField = new () { Width = 10 };
+        runnable.Add (textField);
+        app.Begin (runnable);
+        textField.SetFocus ();
+        app.Driver.Clipboard!.SetClipboardData ("😀👩‍💻");
+
+        Assert.True (textField.Paste ());
+        Assert.Equal ("😀👩‍💻", textField.Text);
+
+        // First display cell of 😀.
+        Mouse mouse = new () { Position = new Point (0, 0), Flags = MouseFlags.LeftButtonClicked };
+        textField.NewMouseEvent (mouse);
+
+        Assert.Equal (0, textField.InsertionPoint);
+
+        // Second display cell of 😀.
+        mouse = new Mouse { Position = new Point (1, 0), Flags = MouseFlags.LeftButtonClicked };
+        textField.NewMouseEvent (mouse);
+
+        Assert.Equal (0, textField.InsertionPoint);
+
+        // First display cell of 👩‍💻.
+        mouse = new Mouse { Position = new Point (2, 0), Flags = MouseFlags.LeftButtonClicked };
+        textField.NewMouseEvent (mouse);
+
+        Assert.Equal (1, textField.InsertionPoint);
+
+        // Second display cell of 👩‍💻.
+        mouse = new Mouse { Position = new Point (3, 0), Flags = MouseFlags.LeftButtonClicked };
+        textField.NewMouseEvent (mouse);
+
+        Assert.Equal (1, textField.InsertionPoint);
+
+        // Boundary immediately after 👩‍💻.
+        mouse = new Mouse { Position = new Point (4, 0), Flags = MouseFlags.LeftButtonClicked };
+        textField.NewMouseEvent (mouse);
+
+        Assert.Equal (2, textField.InsertionPoint);
+
+        // Empty display cell beyond the text.
+        mouse = new Mouse { Position = new Point (5, 0), Flags = MouseFlags.LeftButtonClicked };
+        textField.NewMouseEvent (mouse);
+
+        Assert.Equal (2, textField.InsertionPoint);
+    }
+
+    // Codex - GPT-6.1
+    [Theory]
+    [InlineData ("👩‍💻")]
+    [InlineData ("😀")]
+    public void Mouse_Hold_On_Second_Cell_Of_Wide_Grapheme_Keeps_Cursor_Before_It (string grapheme)
+    {
+        using TextField textField = new ();
+        textField.Text = "a" + grapheme;
+        textField.Width = 10;
+        textField.Height = 1;
+        textField.BeginInit ();
+        textField.EndInit ();
+        textField.SetFocus ();
+        textField.ClearAllSelection ();
+
+        Point pressedCell = new (2, 0);
+        Point expectedCursor = textField.ViewportToScreen (new Point (1, 0));
+        Assert.True (textField.NewMouseEvent (new Mouse { Position = pressedCell, Flags = MouseFlags.LeftButtonPressed }));
+        Assert.Equal (expectedCursor, textField.Cursor.Position);
+
+        // The button is still held, and the pointer has not moved.
+        Assert.True (textField.NewMouseEvent (new Mouse { Position = pressedCell, Flags = MouseFlags.LeftButtonPressed | MouseFlags.PositionReport }));
+
+        Assert.Null (textField.SelectedText);
+        Assert.Equal (1, textField.InsertionPoint);
+        Assert.Equal (expectedCursor, textField.Cursor.Position);
+    }
+
+    // Codex - GPT-6.1
+    [Theory]
+    [InlineData ("👩‍💻")]
+    [InlineData ("😀")]
+    public void Mouse_Drag_Left_Selects_Wide_Grapheme_At_First_Cell (string grapheme)
+    {
+        using TextField textField = new ();
+        textField.Text = "a" + grapheme;
+        textField.Width = 10;
+        textField.Height = 1;
+        textField.BeginInit ();
+        textField.EndInit ();
+
+        textField.NewMouseEvent (new Mouse { Position = new Point (2, 0), Flags = MouseFlags.LeftButtonPressed });
+        textField.NewMouseEvent (new Mouse { Position = new Point (2, 0), Flags = MouseFlags.LeftButtonPressed | MouseFlags.PositionReport });
+        Assert.Null (textField.SelectedText);
+
+        textField.NewMouseEvent (new Mouse { Position = new Point (1, 0), Flags = MouseFlags.LeftButtonPressed | MouseFlags.PositionReport });
+        Assert.Equal (grapheme, textField.SelectedText);
+        Assert.Equal (1, textField.InsertionPoint);
+
+        textField.NewMouseEvent (new Mouse { Position = new Point (2, 0), Flags = MouseFlags.LeftButtonPressed | MouseFlags.PositionReport });
+        Assert.Null (textField.SelectedText);
+    }
+
+    // Codex - GPT-6.1
+    [Theory]
+    [InlineData ("👩‍💻")]
+    [InlineData ("😀")]
+    public void Mouse_Drag_Right_Selects_Wide_Grapheme_At_Second_Cell (string grapheme)
+    {
+        using TextField textField = new ();
+        textField.Text = "a" + grapheme;
+        textField.Width = 10;
+        textField.Height = 1;
+        textField.BeginInit ();
+        textField.EndInit ();
+
+        textField.NewMouseEvent (new Mouse { Position = new Point (1, 0), Flags = MouseFlags.LeftButtonPressed });
+        textField.NewMouseEvent (new Mouse { Position = new Point (1, 0), Flags = MouseFlags.LeftButtonPressed | MouseFlags.PositionReport });
+        Assert.Null (textField.SelectedText);
+
+        textField.NewMouseEvent (new Mouse { Position = new Point (2, 0), Flags = MouseFlags.LeftButtonPressed | MouseFlags.PositionReport });
+        Assert.Equal (grapheme, textField.SelectedText);
+        Assert.Equal (2, textField.InsertionPoint);
+
+        textField.NewMouseEvent (new Mouse { Position = new Point (1, 0), Flags = MouseFlags.LeftButtonPressed | MouseFlags.PositionReport });
+        Assert.Null (textField.SelectedText);
+    }
+
     // Copilot
     [Fact]
     public void CtrlV_Pastes_From_Clipboard ()

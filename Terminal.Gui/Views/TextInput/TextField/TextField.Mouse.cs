@@ -16,16 +16,19 @@ public partial class TextField
         int colsWidth = TextModel.CursorColumn (_text, _text.Count, 0, out List<int> glyphWidths, out _);
         _ = TextModel.GetColumnWidthsBeforeStart (glyphWidths, ScrollOffset, out _, out int startIndex);
         int middleWidth = Viewport.Width / 2;
-        int desiredInsertion = Math.Clamp (ScrollOffset + pX, 0, _text.Count);
+        int desiredInsertion = GetInsertionIndex ();
         int movement = desiredInsertion - _lastMouseInsertionPoint;
 
         // Convert relative position to absolute and clamp to valid range
-        if (ScrollOffset + pX > _text.Count || (SelectedLength > 0 && pX >= Math.Max (Viewport.Width - 1, 0)))
+        if (ScrollOffset + pX > colsWidth || (SelectedLength > 0 && pX >= Math.Max (Viewport.Width - 1, 0)))
         {
             ScrollOffset = Math.Max (colsWidth - Viewport.Width + 1, 0);
             InsertionPoint = _text.Count;
         }
-        else if (ScrollOffset + pX == 0 || (SelectedLength > 0 && pX == 0))
+        else if (ScrollOffset + pX == 0
+                 || (pX == 0 && (SelectedLength > 0
+                                 || (mouse.Flags == (MouseFlags.LeftButtonPressed | MouseFlags.PositionReport)
+                                     && _selectionAnchor >= 0 && InsertionPoint > startIndex))))
         {
             InsertionPoint = ScrollOffset = 0;
         }
@@ -34,18 +37,18 @@ public partial class TextField
             // Scroll right
             int delta = pX - middleWidth;
             ScrollOffset = Math.Max (Math.Min (ScrollOffset + delta, Math.Max (0, colsWidth - Viewport.Width)), ScrollOffset);
-            _lastMouseInsertionPoint = InsertionPoint = Math.Clamp (ScrollOffset + pX, 0, _text.Count);
+            _lastMouseInsertionPoint = InsertionPoint = GetInsertionIndex ();
         }
         else if (SelectedLength > 0 && pX < middleWidth && movement < 0)
         {
             // Scroll left
             int delta = middleWidth - pX;
             ScrollOffset = Math.Min (Math.Max (0, ScrollOffset - delta), ScrollOffset);
-            _lastMouseInsertionPoint = InsertionPoint = Math.Clamp (ScrollOffset + pX, 0, _text.Count);
+            _lastMouseInsertionPoint = InsertionPoint = GetInsertionIndex ();
         }
         else if (SelectedLength > 0)
         {
-            _lastMouseInsertionPoint = InsertionPoint = ScrollOffset + pX;
+            _lastMouseInsertionPoint = InsertionPoint = GetInsertionIndex ();
         }
         else if (mouse.Flags == MouseFlags.LeftButtonClicked && (pX == 0 || (pX == 1 && glyphWidths [startIndex] > 1)) && ScrollOffset > 0)
         {
@@ -65,12 +68,26 @@ public partial class TextField
         }
         else
         {
-            int cols = TextModel.GetColumnWidthsBeforeStart (glyphWidths, ScrollOffset + pX, out int clipOffset, out int newInsertionIndex);
-
-            InsertionPoint = newInsertionIndex;
+            InsertionPoint = GetInsertionIndex ();
         }
 
         return InsertionPoint;
+
+        int GetInsertionIndex ()
+        {
+            int column = ScrollOffset + pX;
+            int start = TextModel.GetColumnWidthsBeforeStart (glyphWidths, column, out _, out int index);
+
+            if (mouse.Flags == (MouseFlags.LeftButtonPressed | MouseFlags.PositionReport)
+                && index < glyphWidths.Count
+                && glyphWidths [index] > 1
+                && column - start >= (glyphWidths [index] + 1) / 2)
+            {
+                return index + 1;
+            }
+
+            return index;
+        }
     }
 
     private bool _isButtonPressed;
@@ -78,6 +95,7 @@ public partial class TextField
     private bool _focusSetByMouse;
     private bool _selectingByMouse;
     private int _lastMouseInsertionPoint;
+    private int _mousePressColumn;
 
     /// <inheritdoc/>
     protected override bool OnMouseEvent (Mouse ev)
@@ -136,11 +154,31 @@ public partial class TextField
             _selectingByMouse = true;
             SetInsertionPointFromMouse (ev);
 
+            _mousePressColumn = ScrollOffset + Math.Clamp (ev.Position!.Value.X, 0, Math.Max (Viewport.Width - 1, 0));
             _isButtonPressed = true;
         }
         else if (ev.Flags == (MouseFlags.LeftButtonPressed | MouseFlags.PositionReport) && _isButtonPressed)
         {
+            if (_selectionAnchor == -1 && ScrollOffset + ev.Position!.Value.X == _mousePressColumn)
+            {
+                return true;
+            }
+
             _selectingByMouse = true;
+            if (_selectionAnchor == -1)
+            {
+                _ = TextModel.CursorColumn (_text, _text.Count, 0, out List<int> widths, out _);
+                int start = TextModel.GetColumnWidthsBeforeStart (widths, _mousePressColumn, out _, out int anchor);
+
+                if (anchor < widths.Count && widths [anchor] > 1
+                    && _mousePressColumn - start >= (widths [anchor] + 1) / 2)
+                {
+                    anchor++;
+                }
+
+                _insertionPoint = anchor;
+                PrepareSelection (anchor);
+            }
             int x = SetInsertionPointFromMouse (ev);
             PrepareSelection (x);
 
