@@ -40,7 +40,7 @@ jobs:
     - name: Determine Version
       uses: gittools/actions/gitversion/execute@v4.7.0
       with:
-        useConfigFile: true
+        configFilePath: GitVersion.yml
       id: gitversion # step id used as reference for output values
 
     - name: Setup dotnet
