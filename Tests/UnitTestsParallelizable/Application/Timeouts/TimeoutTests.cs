@@ -528,12 +528,14 @@ public class TimeoutTests
     [Fact]
     public void AddTimeout_Repeating_Fires_Multiple_Times ()
     {
-        using IApplication app = Application.Create ();
+        VirtualTimeProvider time = new ();
+        TimeSpan interval = TimeSpan.FromMilliseconds (50);
+        using IApplication app = Application.Create (time);
         app.Init (DriverRegistry.Names.ANSI);
 
         var fireCount = 0;
 
-        app.AddTimeout (TimeSpan.FromMilliseconds (50),
+        app.AddTimeout (interval,
                         () =>
                         {
                             fireCount++;
@@ -562,11 +564,15 @@ public class TimeoutTests
         {
             iterations++;
 
-            // Stop after 3 fires or max iterations (defensive)
+            // Keep the iteration limit as a guard against a timer that never fires.
             if (fireCount >= 3 || iterations > 1000)
             {
                 app.RequestStop ();
+
+                return;
             }
+
+            time.Advance (interval);
         }
     }
 
