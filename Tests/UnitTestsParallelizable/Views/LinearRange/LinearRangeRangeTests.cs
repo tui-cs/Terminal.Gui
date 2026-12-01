@@ -5,6 +5,52 @@ namespace ViewsTests;
 public class LinearRangeRangeTests : TestDriverBase
 {
     [Fact]
+    public void Single_Clicks_Keep_Double_Range_Endpoints_Distinct () =>
+        AssertSingleClicksKeepEndpointsDistinct<double> ([0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1], 8);
+
+    [Fact]
+    public void Single_Clicks_Keep_Int_Range_Endpoints_Distinct () =>
+        AssertSingleClicksKeepEndpointsDistinct<int> ([0, 1, 2, 3], 2);
+
+    [Fact]
+    public void Single_Clicks_Keep_String_Range_Endpoints_Distinct () =>
+        AssertSingleClicksKeepEndpointsDistinct<string> (["Low", "Medium", "High", "Maximum"], 2);
+
+    private static void AssertSingleClicksKeepEndpointsDistinct<T> (List<T> options, int upperIndex)
+    {
+        using LinearRange<T> range = new (options);
+        range.RangeKind = LinearRangeSpanKind.Closed;
+        range.RangeAllowSingle = false;
+        range.AllowEmpty = false;
+        range.BeginInit ();
+        range.EndInit ();
+        range.LayoutSubViews ();
+
+        Click (upperIndex);
+        int[] afterUpperClick = [.. range.SelectedIndices];
+        Click (0);
+        int[] afterLowerClick = [.. range.SelectedIndices];
+
+        // Check the earlier selections after attempting the final click so a collapse cannot mask the crash.
+        Click (1);
+        Assert.Equal (2, afterUpperClick.Distinct ().Count ());
+        Assert.Equal (2, afterLowerClick.Distinct ().Count ());
+        Assert.Equal (2, range.SelectedIndices.Distinct ().Count ());
+
+        return;
+
+        void Click (int option)
+        {
+            Assert.True (range.TryGetPositionByOption (option, out (int x, int y) position));
+            Point point = new (position.x, position.y);
+            Assert.True (range.Viewport.Contains (point));
+            _ = range.NewMouseEvent (new Mouse { Position = point, Flags = MouseFlags.LeftButtonPressed });
+            _ = range.NewMouseEvent (new Mouse { Position = point, Flags = MouseFlags.LeftButtonReleased });
+            _ = range.NewMouseEvent (new Mouse { Position = point, Flags = MouseFlags.LeftButtonClicked });
+        }
+    }
+
+    [Fact]
     public void Constructor_Default ()
     {
         LinearRange<int> r = new ();
