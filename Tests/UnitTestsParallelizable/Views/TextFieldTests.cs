@@ -1564,6 +1564,32 @@ public class TextFieldTests (ITestOutputHelper output) : TestDriverBase
     [Theory]
     [InlineData ("👩‍💻")]
     [InlineData ("😀")]
+    public void Mouse_Drag_Left_From_Right_Viewport_Edge_Selects_One_Wide_Grapheme (string grapheme)
+    {
+        using TextField textField = new ();
+        textField.Text = $"a{grapheme}b";
+        textField.Width = 3;
+        textField.Height = 1;
+        textField.BeginInit ();
+        textField.EndInit ();
+        textField.SetFocus ();
+        Assert.True (textField.NewKeyDownEvent (Key.Home));
+
+        Assert.Equal (3, textField.Viewport.Width);
+        Assert.Equal (0, textField.ScrollOffset);
+
+        Assert.True (textField.NewMouseEvent (new Mouse { Position = new Point (2, 0), Flags = MouseFlags.LeftButtonPressed }));
+        Assert.Equal (1, textField.InsertionPoint);
+        Assert.Null (textField.SelectedText);
+
+        Assert.True (textField.NewMouseEvent (new Mouse { Position = new Point (1, 0), Flags = MouseFlags.LeftButtonPressed | MouseFlags.PositionReport }));
+        Assert.Equal (grapheme, textField.SelectedText);
+    }
+
+    // Codex - GPT-6.1
+    [Theory]
+    [InlineData ("👩‍💻")]
+    [InlineData ("😀")]
     public void Mouse_Drag_Left_Selects_Wide_Grapheme_At_First_Cell (string grapheme)
     {
         using TextField textField = new ();
