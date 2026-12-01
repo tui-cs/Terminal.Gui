@@ -7,7 +7,12 @@ internal interface IListViewSortable
     bool IsSorted { get; }
 
     /// <summary>Clears the active sort and restores source order.</summary>
-    void ClearSort ();
+    int? ClearSort (int? selectedItem);
+
+    int GetSourceIndex (int displayIndex);
+    int GetDisplayIndex (int sourceIndex);
+    object? GetPreviousItem (int displayIndex);
+    void CompleteReorder ();
 
     /// <summary>Returns the display index for an item that was selected before a source collection change.</summary>
     /// <param name="selectedItem">The display index before the collection change.</param>

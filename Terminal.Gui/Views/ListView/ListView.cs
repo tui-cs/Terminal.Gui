@@ -333,12 +333,29 @@ public partial class ListView : View, IDesignable, IValue<int?>
     /// </summary>
     public void ResumeSuspendCollectionChangedEvent () => Source?.SuspendCollectionChangedEvent = false;
 
+    private protected bool IsRestoringSelection { get; private set; }
+
+    private void SetSelectionAfterReorder (int? index)
+    {
+        bool wasRestoring = IsRestoringSelection;
+        IsRestoringSelection = true;
+
+        try
+        {
+            SelectedItem = index;
+        }
+        finally
+        {
+            IsRestoringSelection = wasRestoring;
+        }
+    }
+
     // TODO: Make CollectionChange follow the CWP
     private void SourceOnCollectionChanged (object? sender, NotifyCollectionChangedEventArgs e)
     {
         if (Source is IListViewSortable { IsSorted: true } sortable)
         {
-            SelectedItem = sortable.RestoreSelection (SelectedItem);
+            SetSelectionAfterReorder (sortable.RestoreSelection (SelectedItem));
         }
 
         UpdateContentSize ();
@@ -403,10 +420,11 @@ public partial class ListView : View, IDesignable, IValue<int?>
 
             field = value;
 
-            if (!field && Source is IListViewSortable sortable)
+            if (!field && Source is IListViewSortable { IsSorted: true } sortable)
             {
-                sortable.ClearSort ();
-                SelectedItem = sortable.RestoreSelection (SelectedItem);
+                SetSelectionAfterReorder (sortable.ClearSort (SelectedItem));
+                sortable.CompleteReorder ();
+                KeystrokeNavigator?.Collection = Source.ToList ();
             }
 
             UpdateContentSize ();
@@ -658,6 +676,13 @@ public partial class ListView : View, IDesignable, IValue<int?>
             DetachColumnHeaders ();
             field = value;
             AttachColumnHeaders ();
+
+            if (Source is IListViewLayout layout)
+            {
+                layout.InvalidateColumnWidths ();
+            }
+
+            RefreshMeasuredWidth ();
             UpdateContentSize ();
             SetNeedsDraw ();
         }
@@ -1062,9 +1087,14 @@ public partial class ListView : View, IDesignable, IValue<int?>
         int unpinnedRows = Math.Max (0, Viewport.Height - PinnedHeaderRows - PinnedFooterRows);
         int rows = Math.Max (0, unpinnedRows - TrailingFooterRows);
 
-        if (count == 0 || rows <= 0)
+        if (count == 0 || unpinnedRows == 0)
         {
             return 0;
+        }
+
+        if (rows == 0)
+        {
+            return count;
         }
 
         PrepareItemHeights ();
@@ -1075,7 +1105,7 @@ public partial class ListView : View, IDesignable, IValue<int?>
         {
             int height = RowsForItem (top - 1);
 
-            if (used > 0 && used + height > rows)
+            if (used + height > rows && (used > 0 || TrailingFooterRows > 0))
             {
                 break;
             }
@@ -1115,7 +1145,7 @@ public partial class ListView : View, IDesignable, IValue<int?>
         {
             int height = RowsForItem (top - 1);
 
-            if (used > 0 && used + height > rows)
+            if (used + height > rows && (used > 0 || TrailingFooterRows > 0))
             {
                 break;
             }
@@ -1146,7 +1176,8 @@ public partial class ListView : View, IDesignable, IValue<int?>
             return;
         }
 
-        SetContentSize (new Size (EffectiveMaxItemLength, CalculateContentHeight ()));
+        int height = CalculateContentHeight ();
+        SetContentSize (new Size (EffectiveMaxItemLength, height));
     }
 
     /// <summary>Measures column and item width before <see cref="UpdateContentSize"/>.</summary>

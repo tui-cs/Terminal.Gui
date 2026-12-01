@@ -79,6 +79,8 @@ To show that scrollbar, include <xref:Terminal.Gui.ViewBase.ViewportSettingsFlag
 | Greater than `0` | Fixed width. |
 | `-1` | The column is hidden. |
 
+To remeasure automatic columns after editing a row object in place, assign `ColumnHeaders` again. Collection change notifications also refresh measured widths.
+
 A fixed width wins over automatic sizing. An automatic column uses the measured content width, and the last one also grows to fill the viewport when the content is narrower. A header taller than one row does not shrink that width. When `ItemAutoHeight` is on or `ItemHeight` is greater than 1, an automatic column is kept inside the viewport so the item text can wrap. Header and footer width still use the widest unwrapped line. The `Footer0` fallback is not measured into a column.
 
 <xref:Terminal.Gui.ViewBase.Alignment.Fill> occupies the whole column, including a short or empty cell, so the next column starts on its own boundary.

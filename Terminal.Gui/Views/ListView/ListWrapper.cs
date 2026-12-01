@@ -38,6 +38,8 @@ public class ListWrapper<T> : IListDataSource, IListViewLayout, IListViewSortabl
     private BitArray? _marks;
     private int [] _displayOrder = [];
     private int [] _previousDisplayOrder = [];
+    private int [] _previousToCurrentSourceIndex = [];
+    private bool _hasSuspendedChanges;
     private List<T> _sourceItems = [];
     private List<T> _previousSourceItems = [];
     private int _sortColumn = -1;
@@ -62,14 +64,22 @@ public class ListWrapper<T> : IListDataSource, IListViewLayout, IListViewSortabl
         get;
         set
         {
+            if (field == value)
+            {
+                return;
+            }
+
             field = value;
 
-            if (!field)
+            if (!field && _hasSuspendedChanges)
             {
-                CheckAndResizeMarksIfRequired ();
+                _hasSuspendedChanges = false;
+                CollectionChanged?.Invoke (_source, new (NotifyCollectionChangedAction.Reset));
             }
         }
     }
+
+    void IListViewLayout.InvalidateColumnWidths () => _measuredCellWidths.Clear ();
 
     /// <inheritdoc/>
     public void PrepareRender (ListView listView, int width)
@@ -126,7 +136,7 @@ public class ListWrapper<T> : IListDataSource, IListViewLayout, IListViewSortabl
             MeasureColumns (listView, available);
         }
 
-        return ColumnLineCount (listView, _source [item]);
+        return ColumnLineCount (listView, _source [GetSourceIndex (item)]);
     }
 
     /// <inheritdoc/>
@@ -148,25 +158,15 @@ public class ListWrapper<T> : IListDataSource, IListViewLayout, IListViewSortabl
                 return;
             }
 
-            object? t = _source [GetSourceIndex (item)];
+            object? value = _source [GetSourceIndex (item)];
+            string text = NewlineLine (value?.ToString () ?? string.Empty, 0);
 
-            switch (t)
+            if (container.ItemsHorizontalAlignment != Alignment.Start)
             {
-                case null:
-                    RenderString (container, "", width);
-
-                    break;
-
-                case string s:
-                    RenderString (container, NewlineLine (s, 0), width, viewportX);
-
-                    break;
-
-                default:
-                    RenderString (container, NewlineLine (t.ToString (), 0), width, viewportX);
-
-                    break;
+                text = Align (text, Math.Max (width, MaxItemLength), container.ItemsHorizontalAlignment);
             }
+
+            ListView.DrawClippedListText (container, text, width, viewportX);
 
             return;
         }
@@ -218,44 +218,48 @@ public class ListWrapper<T> : IListDataSource, IListViewLayout, IListViewSortabl
         return items;
     }
 
-    /// <inheritdoc/>
+    /// <summary>Clears the active sort and restores source order.</summary>
     public void ClearSort ()
     {
-        if (_sortColumn < 0)
+        if (IsSorted)
         {
-            return;
+            ClearSort (null);
         }
+    }
 
-        _previousDisplayOrder = _displayOrder;
-        _previousSourceItems = _sourceItems;
+    int? IListViewSortable.ClearSort (int? selectedItem) => ClearSort (selectedItem);
+
+    private int? ClearSort (int? selectedItem)
+    {
+        int sourceIndex = GetSourceIndexBeforeCollectionChanges (selectedItem ?? -1);
+        RememberDisplayOrder ();
         _sortColumn = -1;
         RebuildDisplayOrder ();
+
+        return sourceIndex < 0 ? null : sourceIndex;
     }
+
+    int IListViewSortable.GetSourceIndex (int displayIndex) => GetSourceIndex (displayIndex);
+
+    int IListViewSortable.GetDisplayIndex (int sourceIndex) => Array.IndexOf (_displayOrder, sourceIndex);
+
+    object? IListViewSortable.GetPreviousItem (int displayIndex) =>
+        displayIndex >= 0 && displayIndex < _previousDisplayOrder.Length
+            ? _previousSourceItems [_previousDisplayOrder [displayIndex]]
+            : null;
 
     /// <inheritdoc/>
     public int? RestoreSelection (int? selectedItem)
     {
-        if (!selectedItem.HasValue || selectedItem < 0 || selectedItem >= _previousDisplayOrder.Length)
+        if (selectedItem is null || selectedItem < 0 || selectedItem >= _previousDisplayOrder.Length)
         {
             return selectedItem;
         }
 
-        int sourceIndex = _previousDisplayOrder [(int)selectedItem];
+        int sourceIndex = GetRemappedSourceIndex (selectedItem.Value);
+        int displayIndex = Array.IndexOf (_displayOrder, sourceIndex);
 
-        if (sourceIndex < 0 || sourceIndex >= _previousSourceItems.Count)
-        {
-            return null;
-        }
-
-        T selectedValue = _previousSourceItems [sourceIndex];
-        int currentSourceIndex = FindSourceIndex (selectedValue);
-
-        if (currentSourceIndex < 0)
-        {
-            return null;
-        }
-
-        return Array.IndexOf (_displayOrder, currentSourceIndex);
+        return displayIndex < 0 ? null : displayIndex;
     }
 
     /// <inheritdoc/>
@@ -265,12 +269,11 @@ public class ListWrapper<T> : IListDataSource, IListViewLayout, IListViewSortabl
 
         if (column < 0)
         {
-            return selectedItem;
+            return _hasSuspendedChanges ? RestoreSelection (selectedItem) : selectedItem;
         }
 
-        int sourceIndex = GetSourceIndex (selectedItem ?? -1);
-        _previousDisplayOrder = _displayOrder;
-        _previousSourceItems = _sourceItems;
+        int sourceIndex = GetSourceIndexBeforeCollectionChanges (selectedItem ?? -1);
+        RememberDisplayOrder ();
         _sortDescending = _sortColumn == column && !_sortDescending;
         _sortColumn = column;
         RebuildDisplayOrder (listView);
@@ -338,7 +341,7 @@ public class ListWrapper<T> : IListDataSource, IListViewLayout, IListViewSortabl
         return -1;
     }
 
-    private void CheckAndResizeMarksIfRequired ()
+    private void RemapMarks (NotifyCollectionChangedEventArgs change)
     {
         if (_source is null || _marks is null)
         {
@@ -346,29 +349,45 @@ public class ListWrapper<T> : IListDataSource, IListViewLayout, IListViewSortabl
         }
 
         BitArray marks = new (_source.Count);
-        bool [] matched = new bool [_sourceItems.Count];
-        EqualityComparer<T> comparer = EqualityComparer<T>.Default;
 
-        for (int sourceIndex = 0; sourceIndex < _source.Count; sourceIndex++)
+        for (int previousIndex = 0; previousIndex < _marks.Length; previousIndex++)
         {
-            for (int previousIndex = 0; previousIndex < _sourceItems.Count; previousIndex++)
+            int index = RemapSourceIndex (previousIndex, change);
+
+            if (index >= 0)
             {
-                if (matched [previousIndex] || !comparer.Equals (_source [sourceIndex], _sourceItems [previousIndex]))
-                {
-                    continue;
-                }
-
-                marks [sourceIndex] = _marks [previousIndex];
-                matched [previousIndex] = true;
-
-                break;
+                marks [index] = _marks [previousIndex];
             }
         }
 
         _count = _source.Count;
         _marks = marks;
-
         MaxItemLength = GetMaxLengthItem ();
+    }
+
+    private static int RemapSourceIndex (int index, NotifyCollectionChangedEventArgs change)
+    {
+        if (index < 0 || change.Action == NotifyCollectionChangedAction.Reset)
+        {
+            return -1;
+        }
+
+        int oldStart = change.OldStartingIndex;
+        int oldCount = change.OldItems?.Count ?? 0;
+        int newStart = change.NewStartingIndex;
+        int newCount = change.NewItems?.Count ?? 0;
+
+        if (oldStart >= 0 && index >= oldStart)
+        {
+            if (index < oldStart + oldCount)
+            {
+                return change.Action == NotifyCollectionChangedAction.Move ? newStart + index - oldStart : -1;
+            }
+
+            index -= oldCount;
+        }
+
+        return newStart >= 0 && index >= newStart ? index + newCount : index;
     }
 
     private int GetMaxLengthItem ()
@@ -404,31 +423,8 @@ public class ListWrapper<T> : IListDataSource, IListViewLayout, IListViewSortabl
         return maxLength;
     }
 
-    private static void RenderString (View driver, string str, int width, int viewportX = 0)
-    {
-        if (string.IsNullOrEmpty (str) || viewportX >= str.GetColumns ())
-        {
-            // Empty string or viewport beyond string - just fill with spaces
-            for (var i = 0; i < width; i++)
-            {
-                driver.AddRune ((Rune)' ');
-            }
-
-            return;
-        }
-
-        int runeLength = str.ToRunes ().Length;
-        int startIndex = Math.Min (viewportX, Math.Max (0, runeLength - 1));
-        string substring = str [startIndex..];
-        string u = TextFormatter.ClipAndJustify (substring, width, Alignment.Start);
-        driver.AddStr (u);
-        width -= u.GetColumns ();
-
-        while (width-- > 0)
-        {
-            driver.AddRune ((Rune)' ');
-        }
-    }
+    private readonly Dictionary<int, (int Height, bool AutoHeight, string? Member, Type? Type, string? Format, CultureInfo Culture, int Width)>
+        _measuredCellWidths = [];
 
     private int [] _columnStarts = [];
     private int [] _columnWidths = [];
@@ -491,7 +487,7 @@ public class ListWrapper<T> : IListDataSource, IListViewLayout, IListViewSortabl
 
             if (!listView.ItemAutoHeight && listView.ItemHeight <= 1)
             {
-                return CellLine (listView, value, 0, row);
+                return Align (CellLine (listView, value, 0, row), width, listView.ItemsHorizontalAlignment);
             }
 
             string text = value as string ?? value?.ToString () ?? string.Empty;
@@ -804,7 +800,7 @@ public class ListWrapper<T> : IListDataSource, IListViewLayout, IListViewSortabl
             return false;
         }
 
-        if (value is not string && HeaderAt (listView, column) is { MemberName.Length: > 0 } header)
+        if (value is not (string or IList) && HeaderAt (listView, column) is { MemberName.Length: > 0 } header)
         {
             text = FormatMember (value, header);
 
@@ -1068,22 +1064,36 @@ public class ListWrapper<T> : IListDataSource, IListViewLayout, IListViewSortabl
             return max;
         }
 
+        CultureInfo culture = CultureInfo.CurrentCulture;
+        if (_measuredCellWidths.TryGetValue (
+                                            column,
+                                            out (int Height, bool AutoHeight, string? Member, Type? Type, string? Format, CultureInfo Culture, int Width) cached)
+            && (cached.Height, cached.AutoHeight, cached.Member, cached.Type, cached.Format, cached.Culture)
+               == (height, listView.ItemAutoHeight, header?.MemberName, header?.MemberType, header?.MemberFormat, culture))
+        {
+            return Math.Max (max, cached.Width);
+        }
+
+        int cellWidth = 0;
+
         for (int i = 0; i < _source.Count; i++)
         {
             if (listView.ItemAutoHeight && TryGetColumnText (listView, _source [i], column, out string columnText))
             {
-                max = Math.Max (max, TextFormatter.GetWidestLineLength (columnText));
+                cellWidth = Math.Max (cellWidth, TextFormatter.GetWidestLineLength (columnText));
 
                 continue;
             }
 
             for (int line = 0; line < height; line++)
             {
-                max = Math.Max (max, CellLine (listView, _source [i], column, line).GetColumns ());
+                cellWidth = Math.Max (cellWidth, CellLine (listView, _source [i], column, line).GetColumns ());
             }
         }
 
-        return max;
+        _measuredCellWidths [column] = (height, listView.ItemAutoHeight, header?.MemberName, header?.MemberType, header?.MemberFormat, culture, cellWidth);
+
+        return Math.Max (max, cellWidth);
     }
 
     private void RenderHeader (ListView container, int col, int line, int width, int viewportX)
@@ -1108,7 +1118,7 @@ public class ListWrapper<T> : IListDataSource, IListViewLayout, IListViewSortabl
                                     : string.Empty
                               : BuildRowText (container, null, r, true, width, 1);
             container.Move (Math.Max (col - viewportX, 0), line + r);
-            RenderString (container, text, width, viewportX);
+            ListView.DrawClippedListText (container, text, width, viewportX);
         }
     }
 
@@ -1130,7 +1140,7 @@ public class ListWrapper<T> : IListDataSource, IListViewLayout, IListViewSortabl
             }
 
             listView.Move (Math.Max (col - viewportX, 0), line + r);
-            RenderString (listView, FooterRowText (listView, r, width), width, viewportX);
+            ListView.DrawClippedListText (listView, FooterRowText (listView, r, width), width, viewportX);
         }
     }
 
@@ -1251,42 +1261,62 @@ public class ListWrapper<T> : IListDataSource, IListViewLayout, IListViewSortabl
             }
 
             container.Move (Math.Max (col - viewportX, 0), line + r);
-            RenderString (container, BuildRowText (container, value, r, false, width, height), width, viewportX);
+            ListView.DrawClippedListText (container, BuildRowText (container, value, r, false, width, height), width, viewportX);
         }
     }
 
     private void Source_CollectionChanged (object? sender, NotifyCollectionChangedEventArgs e)
     {
+        RememberDisplayOrder ();
+
+        for (int i = 0; i < _previousToCurrentSourceIndex.Length; i++)
+        {
+            _previousToCurrentSourceIndex [i] = RemapSourceIndex (_previousToCurrentSourceIndex [i], e);
+        }
+
+        _measuredCellWidths.Clear ();
+        RemapMarks (e);
+        RebuildDisplayOrder (_listView);
+
         if (SuspendCollectionChangedEvent)
+        {
+            _hasSuspendedChanges = true;
+
+            return;
+        }
+
+        CollectionChanged?.Invoke (sender, e);
+    }
+
+    private void RememberDisplayOrder ()
+    {
+        if (!_hasSuspendedChanges)
+        {
+            _previousDisplayOrder = _displayOrder;
+            _previousSourceItems = _sourceItems;
+            _previousToCurrentSourceIndex = [.. Enumerable.Range (0, _count)];
+        }
+    }
+
+    private int GetRemappedSourceIndex (int displayIndex) =>
+        displayIndex >= 0 && displayIndex < _previousDisplayOrder.Length
+            ? _previousToCurrentSourceIndex [_previousDisplayOrder [displayIndex]]
+            : -1;
+
+    private int GetSourceIndexBeforeCollectionChanges (int displayIndex) =>
+        _hasSuspendedChanges ? GetRemappedSourceIndex (displayIndex) : GetSourceIndex (displayIndex);
+
+    void IListViewSortable.CompleteReorder ()
+    {
+        if (!_hasSuspendedChanges)
         {
             return;
         }
 
+        // A sort during a batch has already remapped selection through the changes so far.
         _previousDisplayOrder = _displayOrder;
         _previousSourceItems = _sourceItems;
-        CheckAndResizeMarksIfRequired ();
-        RebuildDisplayOrder (_listView);
-        CollectionChanged?.Invoke (sender, e);
-    }
-
-    private int FindSourceIndex (T value)
-    {
-        if (_source is null)
-        {
-            return -1;
-        }
-
-        EqualityComparer<T> comparer = EqualityComparer<T>.Default;
-
-        for (int i = 0; i < _source.Count; i++)
-        {
-            if (comparer.Equals (_source [i], value))
-            {
-                return i;
-            }
-        }
-
-        return -1;
+        _previousToCurrentSourceIndex = [.. Enumerable.Range (0, _count)];
     }
 
     private int GetSourceIndex (int displayIndex) =>
@@ -1396,7 +1426,7 @@ public class ListWrapper<T> : IListDataSource, IListViewLayout, IListViewSortabl
         ListView.ColumnHeader? header = HeaderAt (listView, column);
         object? raw = value;
 
-        if (value is not string && header is { MemberName.Length: > 0 })
+        if (value is not (string or IList) && header is { MemberName.Length: > 0 })
         {
 #pragma warning disable IL2075 // MemberName is an app-supplied public property.
             raw = value.GetType ().GetProperty (header.MemberName)?.GetValue (value);

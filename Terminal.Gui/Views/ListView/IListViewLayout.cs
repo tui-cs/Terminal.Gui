@@ -12,6 +12,9 @@ internal interface IListViewLayout
     /// <param name="width">The width available for item content, excluding mark columns.</param>
     void PrepareRender (ListView listView, int width);
 
+    /// <summary>Discards measured item widths.</summary>
+    void InvalidateColumnWidths ();
+
     /// <summary>
     ///     Gets how many rows <paramref name="item"/> needs when <see cref="ListView.ItemAutoHeight"/> is
     ///     <see langword="true"/>. The result is at least one.

@@ -138,7 +138,10 @@ public partial class ListView
                 return;
             }
 
-            SelectedItem = sortable.SortHeaderAt (this, position.X, SelectedItem);
+            SetSelectionAfterReorder (sortable.SortHeaderAt (this, position.X, SelectedItem));
+            sortable.CompleteReorder ();
+            KeystrokeNavigator?.Collection = Source.ToList ();
+            UpdateContentSize ();
             EnsureSelectedItemVisible ();
             SetNeedsDraw ();
 

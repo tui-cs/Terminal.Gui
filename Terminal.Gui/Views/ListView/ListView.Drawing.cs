@@ -270,14 +270,14 @@ public partial class ListView
         int contentCol = MarkWidth;
         int headerWidth = Math.Max (0, Viewport.Width - contentCol);
 
-        if (Source is null)
+        if (Source is IListViewLayout)
         {
-            WriteDetachedHeader (contentCol, headerWidth, Viewport.X);
+            Source.Render (this, false, Viewport.Y, contentCol, 0, headerWidth, Viewport.X);
 
             return current;
         }
 
-        Source.Render (this, false, Viewport.Y, contentCol, 0, headerWidth, Viewport.X);
+        WriteDetachedHeader (contentCol, headerWidth, Viewport.X);
 
         return current;
     }
@@ -330,7 +330,7 @@ public partial class ListView
         {
             string text = FormatDetachedFooter (width, r);
             Move (Math.Max (col - viewportX, 0), row + r);
-            WriteHeaderText (text, width, viewportX);
+            DrawClippedListText (this, text, width, viewportX);
         }
     }
 
@@ -444,7 +444,7 @@ public partial class ListView
         {
             string text = FormatDetachedHeader (width, r);
             Move (Math.Max (col - viewportX, 0), r);
-            WriteHeaderText (text, width, viewportX);
+            DrawClippedListText (this, text, width, viewportX);
         }
     }
 
@@ -621,28 +621,45 @@ public partial class ListView
         return clipped + new string (' ', pad);
     }
 
-    private void WriteHeaderText (string str, int width, int viewportX)
+    internal static void DrawClippedListText (View view, string text, int width, int offset)
     {
-        if (string.IsNullOrEmpty (str) || viewportX >= str.GetColumns ())
+        if (width <= 0)
         {
-            for (int i = 0; i < width; i++)
-            {
-                AddRune ((Rune)' ');
-            }
-
             return;
         }
 
-        int runeLength = str.ToRunes ().Length;
-        int startIndex = Math.Min (viewportX, Math.Max (0, runeLength - 1));
-        string substring = str [startIndex..];
-        string visible = TextFormatter.ClipAndJustify (substring, width, Alignment.Start);
-        AddStr (visible);
-        width -= visible.GetColumns ();
+        int column = 0;
+        int end = offset + width;
 
-        while (width-- > 0)
+        foreach (string grapheme in GraphemeHelper.GetGraphemes (text))
         {
-            AddRune ((Rune)' ');
+            int next = column + GraphemeHelper.GetGraphemeColumns (grapheme);
+
+            if (next > end)
+            {
+                break;
+            }
+
+            if (next > offset)
+            {
+                if (column < offset)
+                {
+                    view.AddStr (new string (' ', next - offset));
+                }
+                else
+                {
+                    view.AddStr (grapheme);
+                }
+
+                width -= next - Math.Max (offset, column);
+            }
+
+            column = next;
+        }
+
+        if (width > 0)
+        {
+            view.AddStr (new string (' ', width));
         }
     }
 

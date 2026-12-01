@@ -6627,6 +6627,282 @@ Five ",
         });
     }
 
+    // Codex - GPT-6
+    [Theory]
+    [InlineData (false)]
+    [InlineData (true)]
+    public void BulkUpdates_KeepSortedRowsAndMarksCurrent_AndRefreshNavigatorOnResume (bool sortAgain)
+    {
+        ObservableCollection<string> source = ["Beta", "Alpha", "Alpha"];
+        using ListView listView = new ();
+        listView.Width = 8;
+        listView.Height = 4;
+        listView.AllowsSorting = true;
+        listView.ShowColumnHeaders = true;
+        listView.ColumnHeaders = [new ListView.ColumnHeader { HeaderName = "Name" }];
+        listView.SetSource (source);
+
+        UseList (listView, 8, 4, app =>
+        {
+            listView.SelectedItem = 2;
+            IListDataSource wrapper = listView.Source!;
+            wrapper.SetMark (2, true);
+            app.Mouse.RaiseMouseEvent (new Mouse { ScreenPosition = Point.Empty, Flags = MouseFlags.LeftButtonClicked });
+
+            List<NotifyCollectionChangedAction> notifications = [];
+            listView.CollectionChanged += (_, args) => notifications.Add (args.Action);
+            listView.SuspendCollectionChangedEvent ();
+            source.RemoveAt (1);
+            source.Add ("Aardvark");
+            source.Add ("Zulu");
+
+            Assert.Empty (notifications);
+            Assert.Equal (["Aardvark", "Alpha", "Beta", "Zulu"], wrapper.ToList ().Cast<string> ());
+            Assert.True (wrapper.IsMarked (1));
+            app.LayoutAndDraw ();
+
+            if (sortAgain)
+            {
+                app.Mouse.RaiseMouseEvent (new Mouse { ScreenPosition = Point.Empty, Flags = MouseFlags.LeftButtonClicked });
+                source.Insert (0, "Yak");
+            }
+
+            listView.ResumeSuspendCollectionChangedEvent ();
+
+            Assert.Equal ([NotifyCollectionChangedAction.Reset], notifications);
+            Assert.Equal (sortAgain ? 3 : 1, listView.SelectedItem);
+            Assert.True (wrapper.IsMarked (listView.SelectedItem!.Value));
+            Assert.Equal (wrapper.ToList ().Cast<string> (), listView.KeystrokeNavigator!.Collection!.Cast<string> ());
+        });
+    }
+
+    // Codex - GPT-6
+    [Fact]
+    public void SourceEdits_PreserveMarksByOccurrence_AndResetClearsMarks ()
+    {
+        ObservableCollection<string> source = ["A", "A", "B"];
+        using ListWrapper<string> wrapper = new (source);
+        wrapper.SetMark (1, true);
+        source.Move (1, 2);
+        Assert.True (wrapper.IsMarked (2));
+
+        source.RemoveAt (0);
+        Assert.True (wrapper.IsMarked (1));
+
+        source [1] = "A";
+        Assert.False (wrapper.IsMarked (1));
+
+        wrapper.SetMark (0, true);
+        source.Clear ();
+        source.Add ("B");
+        Assert.False (wrapper.IsMarked (0));
+    }
+
+    // Codex - GPT-6
+    [Fact]
+    public void SortingAndClearing_KeepTypedValuesAndNavigatorInDisplayOrder ()
+    {
+        ObservableCollection<string> source = ["Beta", "Alpha", "Alpha"];
+        using ListView<string> listView = new ();
+        listView.Width = 8;
+        listView.Height = 4;
+        listView.AllowsSorting = true;
+        listView.ShowColumnHeaders = true;
+        listView.ColumnHeaders = [new ListView.ColumnHeader { HeaderName = "Name" }];
+        listView.SetSource (source);
+
+        UseList (listView, 8, 4, app =>
+        {
+            listView.Index = 2;
+            List<(string? Old, string? New)> changes = [];
+            listView.ValueChanged += (_, args) => changes.Add ((args.OldValue, args.NewValue));
+            app.Mouse.RaiseMouseEvent (new Mouse { ScreenPosition = Point.Empty, Flags = MouseFlags.LeftButtonClicked });
+
+            Assert.Equal (1, listView.Index);
+            Assert.Equal ("Alpha", listView.Value);
+            Assert.Equal (("Alpha", "Alpha"), Assert.Single (changes));
+            Assert.Equal (["Alpha", "Alpha", "Beta"], listView.KeystrokeNavigator!.Collection!.Cast<string> ());
+
+            listView.AllowsSorting = false;
+            Assert.Equal (2, listView.Index);
+            Assert.Equal (source, listView.KeystrokeNavigator.Collection!.Cast<string> ());
+
+            listView.AllowsSorting = true;
+            app.Mouse.RaiseMouseEvent (new Mouse { ScreenPosition = Point.Empty, Flags = MouseFlags.LeftButtonClicked });
+            listView.Value = "Beta";
+            Assert.Equal (2, listView.Index);
+        });
+    }
+
+    // Codex - GPT-6
+    [Fact]
+    public void DisablingInactiveSort_KeepsSelection ()
+    {
+        ObservableCollection<string> source = ["A", "B"];
+        using ListView listView = new ();
+        listView.SetSource (source);
+        source.RemoveAt (0);
+        listView.SelectedItem = 0;
+
+        listView.AllowsSorting = true;
+        listView.AllowsSorting = false;
+
+        Assert.Equal (0, listView.SelectedItem);
+    }
+
+    // Codex - GPT-6
+    [Theory]
+    [InlineData (1, "one\ntwo\nthree")]
+    [InlineData (3, "one")]
+    public void AutoHeight_TrailingFooterCanOccupyItsOwnPage (int footerHeight, string item)
+    {
+        using ListView listView = new ();
+        listView.Width = 8;
+        listView.Height = 3;
+        listView.ItemAutoHeight = true;
+        listView.ShowColumnFooters = true;
+        listView.FooterPlacement = ListView.ColumnFooterPlacement.AfterLastItem;
+        listView.ColumnFooters = [new ListView.ColumnFooter { FooterName = "End", Height = footerHeight, HorizontalAlignment = Alignment.Start }];
+        listView.SetSource (new ObservableCollection<string> ([item]));
+
+        UseList (listView, 8, 3, app =>
+        {
+            listView.Viewport = listView.Viewport with { Y = 1 };
+            app.LayoutAndDraw ();
+
+            Assert.Equal (1, listView.Viewport.Y);
+            DriverAssert.AssertDriverContentsWithFrameAre ("End", _output, app.Driver);
+        });
+    }
+
+    // Codex - GPT-6
+    [Theory]
+    [InlineData (1, " AB")]
+    [InlineData (2, "ABC")]
+    public void HorizontalClipping_UsesDisplayColumns (int offset, string expected)
+    {
+        using ListView listView = new ();
+        listView.Width = 3;
+        listView.Height = 1;
+        listView.SetSource (new ObservableCollection<string> (["界ABC"]));
+
+        UseList (listView, 3, 1, app =>
+        {
+            listView.Viewport = listView.Viewport with { X = offset };
+            app.LayoutAndDraw ();
+
+            DriverAssert.AssertDriverContentsWithFrameAre (expected, _output, app.Driver);
+        });
+    }
+
+    // Codex - GPT-6
+    [Fact]
+    public void SingleRowWithoutColumns_HonorsItemAlignment ()
+    {
+        using ListView listView = new ();
+        listView.Width = 5;
+        listView.Height = 1;
+        listView.ItemsHorizontalAlignment = Alignment.End;
+        listView.SetSource (new ObservableCollection<string> (["A"]));
+
+        AssertDriver (listView, 5, 1, "    A");
+    }
+
+    // Codex - GPT-6
+    [Fact]
+    public void CustomSource_RendersHeaderForEmptyCollection ()
+    {
+        Mock<IListDataSource> source = new ();
+        source.Setup (dataSource => dataSource.ToList ()).Returns (Array.Empty<string> ());
+        using ListView listView = new ();
+        listView.Width = 8;
+        listView.Height = 2;
+        listView.ShowColumnHeaders = true;
+        listView.ColumnHeaders = [new ListView.ColumnHeader { HeaderName = "Name", HeaderHorizontalAlignment = Alignment.Start }];
+        listView.Source = source.Object;
+
+        AssertDriver (listView, 8, 2, "Name");
+        source.Verify (dataSource => dataSource.Render (It.IsAny<ListView> (), It.IsAny<bool> (), It.IsAny<int> (),
+                                                       It.IsAny<int> (), It.IsAny<int> (), It.IsAny<int> (), It.IsAny<int> ()), Times.Never);
+    }
+
+    // Codex - GPT-6
+    [Fact]
+    public void SortedArrayRows_UseIndexedCellsAndMeasureTheDisplayedItem ()
+    {
+        string [] shortRow = ["Zulu", "short"];
+        string [] tallRow = ["Alpha", "first\nsecond"];
+        using ListView listView = new ();
+        listView.Width = 15;
+        listView.Height = 4;
+        listView.ItemAutoHeight = true;
+        listView.AllowsSorting = true;
+        listView.ShowColumnHeaders = true;
+        listView.ColumnHeaders =
+        [
+            new ListView.ColumnHeader { MemberName = "Name", Width = 7, MemberHorizontalAlignment = Alignment.Start },
+            new ListView.ColumnHeader { MemberName = "Detail", Width = 7, MemberHorizontalAlignment = Alignment.Start }
+        ];
+        listView.SetSource (new ObservableCollection<string []> ([shortRow, tallRow]));
+
+        UseList (listView, 15, 4, app =>
+        {
+            app.Mouse.RaiseMouseEvent (new Mouse { ScreenPosition = Point.Empty, Flags = MouseFlags.LeftButtonClicked });
+            IListDataSource source = listView.Source!;
+            IListViewLayout layout = Assert.IsAssignableFrom<IListViewLayout> (source);
+
+            Assert.Same (tallRow, source.ToList () [0]);
+            Assert.Equal (2, layout.MeasureItemHeight (listView, 0));
+            Assert.Equal (1, layout.MeasureItemHeight (listView, 1));
+        });
+    }
+
+    // Codex - GPT-6
+    [Fact]
+    public void AutoHeight_ContentWidthUsesMeasurementFromSourceAssignment ()
+    {
+        using ListView listView = new ();
+        listView.Width = 6;
+        listView.Height = 3;
+        listView.ItemAutoHeight = true;
+        listView.ColumnHeaders = [new ListView.ColumnHeader { Width = 12 }];
+
+        UseList (listView, 6, 3, _ =>
+        {
+            listView.SetSource (new ObservableCollection<string> (["short"]));
+
+            Assert.Equal (12, listView.GetContentSize ().Width);
+        });
+    }
+
+    // Codex - GPT-6
+    [Fact]
+    public void AutoColumnWidth_ReusesMeasurementAndRefreshesAfterInvalidation ()
+    {
+        string [] row = ["short"];
+        ObservableCollection<string []> rows = [row];
+        using ListView listView = new ();
+        listView.Width = 4;
+        listView.Height = 1;
+        List<ListView.ColumnHeader> headers = [new () { HeaderName = "Name" }];
+        listView.ColumnHeaders = headers;
+        listView.SetSource (rows);
+        IListViewLayout layout = Assert.IsAssignableFrom<IListViewLayout> (listView.Source);
+        layout.PrepareRender (listView, 4);
+        Assert.Equal (5, listView.MaxItemLength);
+
+        row [0] = "much longer";
+        layout.PrepareRender (listView, 4);
+        Assert.Equal (5, listView.MaxItemLength);
+
+        listView.ColumnHeaders = headers;
+        Assert.Equal (11, listView.MaxItemLength);
+
+        rows.Add (["an even longer item"]);
+        layout.PrepareRender (listView, 4);
+        Assert.Equal (19, listView.MaxItemLength);
+    }
+
     private static void UseList (ListView listView, int width, int height, Action<IApplication> assert)
     {
         IApplication app = Application.Create ();
