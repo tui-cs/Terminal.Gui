@@ -28,7 +28,7 @@ The UICatalog scenario **ListView With MultiLine** exercises these APIs.
 
 To give every item the same number of rows, set `ItemHeight`. To size each visible item from its own text, set `ItemAutoHeight` to `true`.
 
-`ItemAutoHeight` measures the items in the viewport and the trailing page that keeps the last item reachable. The rest of the list is not measured. In a row with several columns, the item is as tall as its tallest column.
+`ItemAutoHeight` measures the viewport and trailing page for item-based navigation. Line scrolling also caches the cumulative heights of the items so the scrollbar can locate any line. In a row with several columns, the item is as tall as its tallest column.
 
 A line break starts another row of the same column when the item is taller than one line. A height of one shows only the first line. A line wider than the column wraps onto the remaining rows. Text past the item height is clipped.
 
@@ -100,13 +100,13 @@ A set `ColumnHeader` uses `MemberHorizontalAlignment` and `MemberVerticalAlignme
 
 ## Column headers
 
-Set `ShowColumnHeaders` to draw a header band. The default is `false`. Set `HeaderPlacement` to `Top` (the default) to pin the band to the top of the `ListView`, or `BeforeFirstItem` to draw it on the rows before the first item so it scrolls off once `Viewport.Y` moves past the first item.
+Set `ShowColumnHeaders` to draw a header band. The default is `false`. Set `HeaderPlacement` to `Top` (the default) to pin the band to the top of the `ListView`, or `BeforeFirstItem` to let it scroll with the items.
 
 With no `ColumnHeaders`, the band is one row and shows `Col0`. `HeadersAlignment` and `HeadersVerticalAlignment` (both `Start`) place that fallback. They do not apply once a `ColumnHeader` is set.
 
 | API | Default | Role |
 | --- | --- | --- |
-| `HeaderPlacement` | `Top` | `Top` pins the band and removes those rows from the item area. `BeforeFirstItem` draws it before the first item and scrolls it off when `Viewport.Y > 0`. |
+| `HeaderPlacement` | `Top` | `Top` pins the band and removes those rows from the item area. `BeforeFirstItem` draws it before the first item and lets it scroll off with the items. |
 | `HeaderName` | `null` | Header text. An empty name uses `MemberName`, then `Col{index}`. |
 | `HeaderHorizontalAlignment` | `Center` | Horizontal alignment of each header line. |
 | `HeaderVerticalAlignment` | `Start` | Vertical placement inside `Height`. |
@@ -227,9 +227,13 @@ The second footer leaves `Format` unset, so it inherits `{0:00}` and `int`. The 
 
 ## Scrolling and the mouse
 
-`Viewport.Y` is the index of the top item, not a screen row. A `Top` header and a `Bottom` footer are subtracted from the item area. A `BeforeFirstItem` header shares the viewport only while `Viewport.Y == 0` and scrolls off the top when `Viewport.Y > 0`. Page down, the last page, and mouse hit-testing use that area. An `AfterLastItem` footer does not take rows away from the items. The content height grows so that trailing footer or leading header items can scroll into view.
+`ScrollByLine` defaults to `true`. The vertical mouse wheel and scrollbar can stop within a multi-line item. Set it to `false` to scroll by item. Both modes preserve the selection and marks. Horizontal scrolling uses terminal columns.
 
-A click on a footer row does not change `SelectedItem`. A click on a visible header row does not select the header row; when `AllowsSorting` is `true`, the selected source item follows the sort to its new display index. Once a `BeforeFirstItem` header has scrolled off-screen (`Viewport.Y > 0`), clicking the top row selects the item drawn there. With `ItemAutoHeight`, a click selects the item that owns that visual row, including a later wrapped line of the same item.
+To try both modes in the UICatalog **ListView With MultiLine** scenario, toggle **Scroll by line** at the top right. To test the scrollbar, turn on **Show vertical**.
+
+`Viewport.Y` uses rendered line offsets in line mode and item indices in item mode. A `Top` header and a `Bottom` footer are subtracted from the item area. A `BeforeFirstItem` header scrolls with the items, as does an `AfterLastItem` footer. Line scrolling can stop partway through either of those bands. Page down, the last page, and mouse hit-testing use the available item area.
+
+A click on a footer row leaves `SelectedItem` unchanged. When `AllowsSorting` is `true`, clicking a header sorts the column and the selected source item follows the sort to its new display index. A click on an item row selects the item that owns that line, including a partially visible item at the top.
 
 ## Custom data sources
 
