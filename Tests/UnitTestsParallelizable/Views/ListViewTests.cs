@@ -6777,14 +6777,18 @@ Five ",
 
     // Codex - GPT-6
     [Theory]
-    [InlineData (1, " AB")]
-    [InlineData (2, "ABC")]
-    public void HorizontalClipping_UsesDisplayColumns (int offset, string expected)
+    [InlineData ("界", 1, " AB")]
+    [InlineData ("界", 2, "ABC")]
+    [InlineData ("👩‍💻", 1, " AB")]
+    [InlineData ("👩‍💻", 2, "ABC")]
+    [InlineData ("👨‍👩‍👧‍👦", 1, " AB")]
+    [InlineData ("👨‍👩‍👧‍👦", 2, "ABC")]
+    public void HorizontalClipping_UsesDisplayColumns (string grapheme, int offset, string expected)
     {
         using ListView listView = new ();
         listView.Width = 3;
         listView.Height = 1;
-        listView.SetSource (new ObservableCollection<string> (["界ABC"]));
+        listView.SetSource (new ObservableCollection<string> ([$"{grapheme}ABC"]));
 
         UseList (listView, 3, 1, app =>
         {
@@ -6792,6 +6796,124 @@ Five ",
             app.LayoutAndDraw ();
 
             DriverAssert.AssertDriverContentsWithFrameAre (expected, _output, app.Driver);
+        });
+    }
+
+    // Codex - GPT-6
+    [Theory]
+    [InlineData ("界", 1, " AB", " DE")]
+    [InlineData ("界", 2, "ABC", "DEF")]
+    [InlineData ("😀", 1, " AB", " DE")]
+    [InlineData ("😀", 2, "ABC", "DEF")]
+    [InlineData ("👩‍💻", 1, " AB", " DE")]
+    [InlineData ("👩‍💻", 2, "ABC", "DEF")]
+    [InlineData ("👨‍👩‍👧‍👦", 1, " AB", " DE")]
+    [InlineData ("👨‍👩‍👧‍👦", 2, "ABC", "DEF")]
+    public void HorizontalClipping_HeaderAndFooterUseDisplayColumns (string grapheme, int offset, string header, string footer)
+    {
+        using ListView listView = new ();
+        listView.Width = 3;
+        listView.Height = 3;
+        listView.ShowColumnHeaders = true;
+        listView.ShowColumnFooters = true;
+        listView.FooterPlacement = ListView.ColumnFooterPlacement.Bottom;
+        listView.ColumnHeaders =
+        [
+            new ListView.ColumnHeader
+            {
+                HeaderName = $"{grapheme}ABC",
+                Width = 8,
+                HeaderHorizontalAlignment = Alignment.Start,
+                MemberHorizontalAlignment = Alignment.Start
+            }
+        ];
+        listView.ColumnFooters = [new ListView.ColumnFooter { FooterName = $"{grapheme}DEF", HorizontalAlignment = Alignment.Start }];
+        listView.SetSource (new ObservableCollection<string> (["01234567"]));
+
+        UseList (listView, 3, 3, app =>
+        {
+            listView.ScrollHorizontal (offset);
+            app.LayoutAndDraw ();
+
+            Assert.Equal (offset, listView.Viewport.X);
+            string item = "01234567".Substring (offset, 3);
+            DriverAssert.AssertDriverContentsWithFrameAre ($"{header}\n{item}\n{footer}", _output, app.Driver);
+        });
+    }
+
+    // Codex - GPT-6
+    [Theory]
+    [InlineData (false)]
+    [InlineData (true)]
+    public void ColumnBands_WrapByDefault_AndKeepHardBreaksWhenWrappingIsDisabled (bool useSource)
+    {
+        ListView.ColumnHeader header = new ()
+        {
+            HeaderName = "ABCDEFG\nHI",
+            HeaderHorizontalAlignment = Alignment.Start,
+            Width = 4,
+            Height = 2
+        };
+        ListView.ColumnFooter footer = new () { FooterName = "1234567\n89", HorizontalAlignment = Alignment.Start, Height = 2 };
+        using ListView listView = new ();
+        listView.Width = 4;
+        listView.Height = 5;
+        listView.ShowColumnHeaders = true;
+        listView.ShowColumnFooters = true;
+        listView.FooterPlacement = ListView.ColumnFooterPlacement.Bottom;
+        listView.ColumnHeaders = [header];
+        listView.ColumnFooters = [footer];
+
+        if (useSource)
+        {
+            listView.SetSource (new ObservableCollection<string> (["row"]));
+        }
+
+        UseList (listView, 4, 5, app =>
+        {
+            string item = useSource ? "row " : "    ";
+            Assert.True (header.WrapText);
+            Assert.True (footer.WrapText);
+            DriverAssert.AssertDriverContentsWithFrameAre ($"ABCD\nEFG \n{item}\n1234\n567 ", _output, app.Driver);
+
+            header.WrapText = false;
+            footer.WrapText = false;
+            app.LayoutAndDraw ();
+
+            DriverAssert.AssertDriverContentsWithFrameAre ($"ABCD\nHI  \n{item}\n1234\n89  ", _output, app.Driver);
+        });
+    }
+
+    // Codex - GPT-6
+    [Theory]
+    [InlineData (true)]
+    [InlineData (false)]
+    public void AutomaticColumn_ReservesFullWidthForAnUnwrappedBand (bool useHeader)
+    {
+        const string bandText = "界👩‍💻ABCDE";
+        ListView.ColumnHeader header = new () { HeaderName = useHeader ? bandText : "H", Height = 2 };
+        ListView.ColumnFooter footer = new () { FooterName = useHeader ? "F" : bandText, Height = 2 };
+        using ListView listView = new ();
+        listView.Width = 4;
+        listView.Height = 6;
+        listView.ItemHeight = 2;
+        listView.ShowColumnHeaders = true;
+        listView.ShowColumnFooters = true;
+        listView.ColumnHeaders = [header];
+        listView.ColumnFooters = [footer];
+        listView.SetSource (new ObservableCollection<string> (["row"]));
+
+        UseList (listView, 4, 6, app =>
+        {
+            Assert.Equal (4, listView.GetContentSize ().Width);
+
+            header.WrapText = !useHeader;
+            footer.WrapText = useHeader;
+            app.LayoutAndDraw ();
+
+            Assert.Equal (9, listView.GetContentSize ().Width);
+            listView.ScrollHorizontal (5);
+            Assert.Equal (5, listView.Viewport.X);
         });
     }
 
