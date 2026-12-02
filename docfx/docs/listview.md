@@ -81,7 +81,7 @@ To show that scrollbar, include <xref:Terminal.Gui.ViewBase.ViewportSettingsFlag
 
 To remeasure automatic columns after editing a row object in place, assign `ColumnHeaders` again. Collection change notifications also refresh measured widths.
 
-A fixed width wins over automatic sizing. An automatic column uses the measured content width, and the last one also grows to fill the viewport when the content is narrower. A header taller than one row does not shrink that width. When `ItemAutoHeight` is on or `ItemHeight` is greater than 1, an automatic column is kept inside the viewport so the item text can wrap. Header and footer width still use the widest unwrapped line. The `Footer0` fallback is not measured into a column.
+A fixed width wins over automatic sizing. An automatic column uses the measured content width, and the last one also grows to fill the viewport when the content is narrower. When `ItemAutoHeight` is on or `ItemHeight` is greater than 1, automatic columns favor fitting the viewport so item text can wrap. A visible header or footer with `WrapText = false` keeps enough width for its widest line, even when the column extends past the viewport. The `Footer0` fallback is not measured into a column.
 
 <xref:Terminal.Gui.ViewBase.Alignment.Fill> occupies the whole column, including a short or empty cell, so the next column starts on its own boundary.
 
@@ -111,6 +111,7 @@ With no `ColumnHeaders`, the band is one row and shows `Col0`. `HeadersAlignment
 | `HeaderHorizontalAlignment` | `Center` | Horizontal alignment of each header line. |
 | `HeaderVerticalAlignment` | `Start` | Vertical placement inside `Height`. |
 | `Height` | `1` | Rows this header occupies. A value below 1 throws. |
+| `WrapText` | `true` | Wraps long lines into available header rows. |
 | `MemberName` | `null` | Property read from a non-list item. |
 | `MemberType` | `string` | Type used to format the cell and a footer that inherits the format. |
 | `MemberFormat` | `null` | Composite format, for example `{0:N2}`. |
@@ -119,7 +120,7 @@ With no `ColumnHeaders`, the band is one row and shows `Col0`. `HeadersAlignment
 
 The band is as tall as the tallest `Height`, and at least one row when headers are shown and no columns are configured. Rows past a shorter column are blank.
 
-A line break in `HeaderName` starts another header row when `Height` is greater than 1. A height of one shows only the first line and clips a wider title. When `Height` is greater than 1 and the column is narrower than the title, the title wraps. A line break stays a hard break.
+A line break in `HeaderName` starts another header row when `Height` is greater than 1. Set `WrapText` to `false` to keep each explicit line on one row. An automatic-width column makes room for the widest line so it can be scrolled into view. A fixed-width column clips long lines at the column boundary.
 
 `SetSource<T>(null)` still clears the source, using the same rules as before. Drawing still paints the header, and the footer when footers are shown, and then stops. Assign `Source = null` to detach every data source.
 
@@ -188,10 +189,11 @@ Set `ShowColumnFooters` to draw a footer band. The default is `false`. `ListView
 | `ColumnFooter.VerticalAlignment` | `null` | `null` inherits `MemberVerticalAlignment`. |
 | `ColumnFooter.Format` | `null` | `null` inherits `MemberFormat`. An empty string is an explicit format and leaves the text unchanged. |
 | `ColumnFooter.Height` | `1` | Rows this footer occupies. A value below 1 throws. |
+| `ColumnFooter.WrapText` | `true` | Wraps long lines into available footer rows. |
 
 `FooterName` is formatted with the resolved format and the header `MemberType`, using the current culture. A value that cannot be converted is drawn unchanged.
 
-A line break in `FooterName` starts another footer row when `Height` is greater than 1. A height of one shows only the first line. A line wider than the column wraps onto the extra rows. The band is as tall as the tallest footer.
+A line break in `FooterName` starts another footer row when `Height` is greater than 1. Set `WrapText` to `false` to keep each explicit line on one row, with the same automatic-width and fixed-width behavior as headers. The band is as tall as the tallest footer.
 
 When footers are shown and `ColumnFooters` is null or empty, the band is one full-width row showing `Footer0`, placed by `FootersHorizontalAlignment`.
 

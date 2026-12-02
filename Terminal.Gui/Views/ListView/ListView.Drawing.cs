@@ -348,7 +348,7 @@ public partial class ListView
 
         if (ColumnHeaders is not { Count: > 0 } headers)
         {
-            return FormatDetachedFooterCell (footers [0], null, width, row);
+            return FormatDetachedFooterCell (footers [0], null, Math.Max (width, GetUnwrappedBandWidth (null, 0)), row);
         }
 
         (int [] starts, int [] widths) = LayoutDetachedColumns (width);
@@ -394,7 +394,8 @@ public partial class ListView
                                                            row,
                                                            footerHeight,
                                                            width,
-                                                           footer.ResolveVerticalAlignment (header, FootersVerticalAlignment));
+                                                           footer.ResolveVerticalAlignment (header, FootersVerticalAlignment),
+                                                           footer.WrapText);
 
         return AlignHeaderText (line, width, footer.ResolveHorizontalAlignment (header, FootersHorizontalAlignment));
     }
@@ -511,6 +512,11 @@ public partial class ListView
                 columnWidth = Math.Max (header.Width, 0);
             }
 
+            if (header.Width == 0)
+            {
+                columnWidth = Math.Max (columnWidth, GetUnwrappedBandWidth (header, c));
+            }
+
             int gap = c < columnCount - 1 ? margin : 0;
             starts [c] = used;
             widths [c] = columnWidth + gap;
@@ -518,6 +524,40 @@ public partial class ListView
         }
 
         return (starts, widths);
+    }
+
+    internal int GetUnwrappedBandWidth (ColumnHeader? header, int column, int headerAdornmentWidth = 0)
+    {
+        int width = ShowColumnHeaders && header is { WrapText: false }
+                        ? TextFormatter.GetWidestLineLength (DetachedHeaderTitle (header, column)) + headerAdornmentWidth
+                        : 0;
+
+        if (ShowColumnFooters && ColumnFooters is { } footers && column < footers.Count && !footers [column].WrapText)
+        {
+            width = Math.Max (width, TextFormatter.GetWidestLineLength (FormatFooterText (footers [column], header)));
+        }
+
+        return width;
+    }
+
+    private int GetDetachedBandContentWidth ()
+    {
+        if (ColumnHeaders is not { Count: > 0 } headers)
+        {
+            int width = GetUnwrappedBandWidth (null, 0);
+
+            return width == 0 ? 0 : width + MarkWidth;
+        }
+
+        for (int c = 0; c < headers.Count; c++)
+        {
+            if (headers [c].Width == 0 && GetUnwrappedBandWidth (headers [c], c) > 0)
+            {
+                return LayoutDetachedColumns (Math.Max (0, Viewport.Width - MarkWidth)).Widths.Sum () + MarkWidth;
+            }
+        }
+
+        return 0;
     }
 
     private string FormatDetachedHeader (int width, int row)
@@ -551,7 +591,8 @@ public partial class ListView
                                                                row,
                                                                Math.Max (1, headers [c].Height),
                                                                contentWidth,
-                                                               headers [c].HeaderVerticalAlignment);
+                                                               headers [c].HeaderVerticalAlignment,
+                                                               headers [c].WrapText);
             rowText += AlignHeaderText (line, contentWidth, headers [c].HeaderHorizontalAlignment);
 
             if (gap > 0)

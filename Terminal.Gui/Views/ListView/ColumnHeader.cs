@@ -15,7 +15,7 @@ public partial class ListView
     ///     </para>
     ///     <para>
     ///         A line break in <see cref="HeaderName"/> starts another header row when <see cref="Height"/> is greater
-    ///         than one. A line wider than the column wraps onto those rows. Lines that do not fit <see cref="Height"/>
+    ///         than one. A wider line wraps when <see cref="WrapText"/> is enabled. Lines that do not fit <see cref="Height"/>
     ///         are clipped.
     ///     </para>
     ///     <para>
@@ -29,6 +29,23 @@ public partial class ListView
     /// </remarks>
     public class ColumnHeader
     {
+        /// <summary>Gets or sets whether text wraps across available header rows. The default is <see langword="true"/>.</summary>
+        /// <remarks>Explicit line breaks apply in either mode, up to <see cref="Height"/>.</remarks>
+        public bool WrapText
+        {
+            get;
+            set
+            {
+                if (field == value)
+                {
+                    return;
+                }
+
+                field = value;
+                LayoutChanged?.Invoke (this, EventArgs.Empty);
+            }
+        } = true;
+
         /// <summary>Gets or sets the text shown in the header row. When empty, <see cref="MemberName"/> is used.</summary>
         public string? HeaderName { get; set; }
 
@@ -45,7 +62,7 @@ public partial class ListView
         /// <remarks>
         ///     <para>
         ///         A line break in <see cref="HeaderName"/> starts another row of this header.
-        ///         A line wider than the column wraps onto the extra rows. Lines that do not fit are clipped.
+        ///         A wider line wraps onto the extra rows when <see cref="WrapText"/> is enabled.
         ///         A height of one shows only the first line.
         ///     </para>
         ///     <para>
@@ -67,12 +84,12 @@ public partial class ListView
                 }
 
                 field = value;
-                HeightChanged?.Invoke (this, EventArgs.Empty);
+                LayoutChanged?.Invoke (this, EventArgs.Empty);
             }
         } = 1;
 
-        /// <summary>Raised when <see cref="Height"/> changes.</summary>
-        internal event EventHandler? HeightChanged;
+        /// <summary>Raised when <see cref="Height"/> or <see cref="WrapText"/> changes.</summary>
+        internal event EventHandler? LayoutChanged;
 
         /// <summary>
         ///     Gets or sets the column width in columns.

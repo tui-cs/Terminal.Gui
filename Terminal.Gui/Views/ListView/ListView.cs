@@ -795,7 +795,7 @@ public partial class ListView : View, IDesignable, IValue<int?>
 
         foreach (ColumnHeader header in headers)
         {
-            header.HeightChanged += OnColumnHeaderHeightChanged;
+            header.LayoutChanged += OnColumnBandLayoutChanged;
         }
     }
 
@@ -808,12 +808,13 @@ public partial class ListView : View, IDesignable, IValue<int?>
 
         foreach (ColumnHeader header in headers)
         {
-            header.HeightChanged -= OnColumnHeaderHeightChanged;
+            header.LayoutChanged -= OnColumnBandLayoutChanged;
         }
     }
 
-    private void OnColumnHeaderHeightChanged (object? sender, EventArgs args)
+    private void OnColumnBandLayoutChanged (object? sender, EventArgs args)
     {
+        RefreshMeasuredWidth ();
         UpdateContentSize ();
         EnsureSelectedItemVisible ();
         SetNeedsDraw ();
@@ -828,7 +829,7 @@ public partial class ListView : View, IDesignable, IValue<int?>
 
         foreach (ColumnFooter footer in footers)
         {
-            footer.HeightChanged += OnColumnFooterHeightChanged;
+            footer.LayoutChanged += OnColumnBandLayoutChanged;
         }
     }
 
@@ -841,15 +842,8 @@ public partial class ListView : View, IDesignable, IValue<int?>
 
         foreach (ColumnFooter footer in footers)
         {
-            footer.HeightChanged -= OnColumnFooterHeightChanged;
+            footer.LayoutChanged -= OnColumnBandLayoutChanged;
         }
-    }
-
-    private void OnColumnFooterHeightChanged (object? sender, EventArgs args)
-    {
-        UpdateContentSize ();
-        EnsureSelectedItemVisible ();
-        SetNeedsDraw ();
     }
 
     #endregion Item height and columns
@@ -1169,15 +1163,15 @@ public partial class ListView : View, IDesignable, IValue<int?>
 
     private void UpdateContentSize ()
     {
-        if (Source is null)
-        {
-            SetContentSize (new Size (0, Viewport.Height));
+        int height = Source is null ? Viewport.Height : CalculateContentHeight ();
+        int width = Source is null ? 0 : EffectiveMaxItemLength;
 
-            return;
+        if (Source is not IListViewLayout)
+        {
+            width = Math.Max (width, GetDetachedBandContentWidth ());
         }
 
-        int height = CalculateContentHeight ();
-        SetContentSize (new Size (EffectiveMaxItemLength, height));
+        SetContentSize (new Size (width, height));
     }
 
     /// <summary>Measures column and item width before <see cref="UpdateContentSize"/>.</summary>

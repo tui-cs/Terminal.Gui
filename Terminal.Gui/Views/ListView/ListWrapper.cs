@@ -89,11 +89,13 @@ public class ListWrapper<T> : IListDataSource, IListViewLayout, IListViewSortabl
 
         if (listView.ColumnHeaders is not { Count: > 0 })
         {
+            int footerWidth = listView.GetUnwrappedBandWidth (null, 0);
+
             if (!listView.ItemAutoHeight && listView.ItemHeight <= 1)
             {
                 // One row and no wrap. Restore the widest item so a previous auto-height pass
                 // does not leave the content clamped to the viewport.
-                MaxItemLength = _widestItemLength;
+                MaxItemLength = Math.Max (_widestItemLength, footerWidth);
 
                 return;
             }
@@ -103,7 +105,7 @@ public class ListWrapper<T> : IListDataSource, IListViewLayout, IListViewSortabl
             {
                 if (width > 0)
                 {
-                    MaxItemLength = width;
+                    MaxItemLength = Math.Max (width, footerWidth);
                 }
 
                 return;
@@ -575,9 +577,9 @@ public class ListWrapper<T> : IListDataSource, IListViewLayout, IListViewSortabl
     ///     One header row. A height greater than one wraps a line that is wider than <paramref name="width"/>. A height of
     ///     one keeps the first line.
     /// </summary>
-    internal static string HeaderTextLine (string? text, int row, int height, int width, Alignment verticalAlignment)
+    internal static string HeaderTextLine (string? text, int row, int height, int width, Alignment verticalAlignment, bool wrapText)
     {
-        if (height > 1 && width > 0)
+        if (wrapText && height > 1 && width > 0)
         {
             return AlignedWrappedLine (text, width, row, height, verticalAlignment);
         }
@@ -954,7 +956,8 @@ public class ListWrapper<T> : IListDataSource, IListViewLayout, IListViewSortabl
 
     /// <summary>
     ///     Header text for one row inside <see cref="ListView.ColumnHeader.Height"/>. A line wider than
-    ///     <paramref name="width"/> wraps when the header is taller than one row. Later rows of a taller band are blank.
+    ///     <paramref name="width"/> wraps when wrapping is enabled and the header is taller than one row.
+    ///     Later rows of a taller band are blank.
     /// </summary>
     private string HeaderLine (ListView listView, ListView.ColumnHeader? columnHeader, int column, int row, int width)
     {
@@ -962,7 +965,7 @@ public class ListWrapper<T> : IListDataSource, IListViewLayout, IListViewSortabl
         Alignment vertical = columnHeader?.HeaderVerticalAlignment ?? listView.HeadersVerticalAlignment;
         bool sorted = _sortColumn == column;
         int textWidth = sorted ? Math.Max (0, width - 1) : width;
-        string line = HeaderTextLine (HeaderTitle (columnHeader, column), row, height, textWidth, vertical);
+        string line = HeaderTextLine (HeaderTitle (columnHeader, column), row, height, textWidth, vertical, columnHeader?.WrapText ?? true);
 
         if (!sorted || row != 0 || width <= 0)
         {
@@ -1032,6 +1035,11 @@ public class ListWrapper<T> : IListDataSource, IListViewLayout, IListViewSortabl
             else
             {
                 columnWidth = Math.Max (header.Width, 0);
+            }
+
+            if (header is null || header.Width == 0)
+            {
+                columnWidth = Math.Max (columnWidth, listView.GetUnwrappedBandWidth (header, c, _sortColumn == c ? 1 : 0));
             }
 
             int gap = c < columnCount - 1 ? margin : 0;
@@ -1163,6 +1171,7 @@ public class ListWrapper<T> : IListDataSource, IListViewLayout, IListViewSortabl
             ListView.ColumnFooter footer = footers [0];
             ListView.ColumnHeader? header = HeaderAt (listView, 0);
             int footerHeight = Math.Max (1, footer.Height);
+            width = Math.Max (width, listView.GetUnwrappedBandWidth (header, 0));
 
             if (row < 0 || row >= footerHeight)
             {
@@ -1175,7 +1184,8 @@ public class ListWrapper<T> : IListDataSource, IListViewLayout, IListViewSortabl
                                            row,
                                            footerHeight,
                                            width,
-                                           footer.ResolveVerticalAlignment (header, listView.FootersVerticalAlignment));
+                                           footer.ResolveVerticalAlignment (header, listView.FootersVerticalAlignment),
+                                           footer.WrapText);
 
             return Align (line, width, footer.ResolveHorizontalAlignment (header, listView.FootersHorizontalAlignment));
         }
@@ -1212,7 +1222,8 @@ public class ListWrapper<T> : IListDataSource, IListViewLayout, IListViewSortabl
                                             row,
                                             footerHeight,
                                             contentWidth,
-                                            footer.ResolveVerticalAlignment (columnHeader, listView.FootersVerticalAlignment));
+                                            footer.ResolveVerticalAlignment (columnHeader, listView.FootersVerticalAlignment),
+                                            footer.WrapText);
                 }
             }
 

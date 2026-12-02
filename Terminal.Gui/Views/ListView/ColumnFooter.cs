@@ -15,11 +15,28 @@ public partial class ListView
     ///     </para>
     ///     <para>
     ///         A line break in <see cref="FooterName"/> starts another footer row when <see cref="Height"/> is greater
-    ///         than one. A line wider than the column wraps onto those rows. A height of one shows only the first line.
+    ///         than one. A wider line wraps when <see cref="WrapText"/> is enabled. A height of one shows only the first line.
     ///     </para>
     /// </remarks>
     public class ColumnFooter
     {
+        /// <summary>Gets or sets whether text wraps across available footer rows. The default is <see langword="true"/>.</summary>
+        /// <remarks>Explicit line breaks apply in either mode, up to <see cref="Height"/>.</remarks>
+        public bool WrapText
+        {
+            get;
+            set
+            {
+                if (field == value)
+                {
+                    return;
+                }
+
+                field = value;
+                LayoutChanged?.Invoke (this, EventArgs.Empty);
+            }
+        } = true;
+
         /// <summary>Gets or sets the footer text. A numeric <see cref="Format"/> parses this text.</summary>
         public string? FooterName { get; set; }
 
@@ -59,12 +76,12 @@ public partial class ListView
                 }
 
                 field = value;
-                HeightChanged?.Invoke (this, EventArgs.Empty);
+                LayoutChanged?.Invoke (this, EventArgs.Empty);
             }
         } = 1;
 
-        /// <summary>Raised when <see cref="Height"/> changes.</summary>
-        internal event EventHandler? HeightChanged;
+        /// <summary>Raised when <see cref="Height"/> or <see cref="WrapText"/> changes.</summary>
+        internal event EventHandler? LayoutChanged;
 
         /// <summary>
         ///     Gets the horizontal alignment to draw. A value set on this footer wins. Otherwise the header's
