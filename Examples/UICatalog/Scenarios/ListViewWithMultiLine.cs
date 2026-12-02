@@ -79,6 +79,24 @@ public class ListViewWithMultiLine : Scenario
         };
         appWindow.Add (_modeLabel);
 
+        CheckBox scrollByLine = new ()
+        {
+            X = Pos.AnchorEnd (),
+            Y = Pos.Top (nextMode),
+            Text = "Scroll by _line",
+            Value = CheckState.Checked
+        };
+        scrollByLine.ValueChanged += (_, e) =>
+                                     {
+                                         if (_listView is null)
+                                         {
+                                             return;
+                                         }
+
+                                         _listView.ScrollByLine = e.NewValue == CheckState.Checked;
+                                     };
+        appWindow.Add (scrollByLine);
+
         _showHeaders = new CheckBox
         {
             X = 0,
