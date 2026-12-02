@@ -3696,6 +3696,7 @@ Five ",
     {
         ListView listView = new ()
         {
+            ScrollByLine = false,
             Width = 8,
             Height = 2,
             ItemAutoHeight = true,
@@ -4973,6 +4974,7 @@ Five ",
     {
         ListView listView = new ()
         {
+            ScrollByLine = false,
             Width = 10,
             Height = 6,
             Source = new ListWrapper<string> (["a", "b", "c", "d", "e", "f", "g"])
@@ -6757,6 +6759,7 @@ Five ",
     public void AutoHeight_TrailingFooterCanOccupyItsOwnPage (int footerHeight, string item)
     {
         using ListView listView = new ();
+        listView.ScrollByLine = false;
         listView.Width = 8;
         listView.Height = 3;
         listView.ItemAutoHeight = true;
@@ -6838,6 +6841,107 @@ Five ",
             Assert.Equal (offset, listView.Viewport.X);
             string item = "01234567".Substring (offset, 3);
             DriverAssert.AssertDriverContentsWithFrameAre ($"{header}\n{item}\n{footer}", _output, app.Driver);
+        });
+    }
+
+    // Codex - GPT-6
+    [Theory]
+    [InlineData (true, false)]
+    [InlineData (false, false)]
+    [InlineData (true, true)]
+    [InlineData (false, true)]
+    public void VerticalWheelAndScrollBar_UseTheConfiguredUnit_WithoutChangingSelectionOrMarks (bool byLine, bool autoHeight)
+    {
+        using ListView listView = new ();
+        Assert.True (listView.ScrollByLine);
+        listView.ScrollByLine = byLine;
+        listView.Width = 8;
+        listView.Height = 3;
+        listView.ItemHeight = 2;
+        listView.ItemAutoHeight = autoHeight;
+        listView.ViewportSettings |= ViewportSettingsFlags.HasVerticalScrollBar;
+        listView.SetSource (new ObservableCollection<string> (["A0\nA1", "B0\nB1", "C0\nC1"]));
+
+        UseList (listView, 8, 3, app =>
+        {
+            listView.SelectedItem = 0;
+            listView.Source!.SetMark (0, true);
+            listView.Source.SetMark (2, true);
+            int selectionChanges = 0;
+            listView.ValueChanged += (_, _) => selectionChanges++;
+
+            app.Mouse.RaiseMouseEvent (new Mouse { ScreenPosition = Point.Empty, Flags = MouseFlags.WheeledDown });
+            app.LayoutAndDraw ();
+
+            Assert.Equal (1, listView.Viewport.Y);
+            Assert.Equal (1, listView.VerticalScrollBar.Value);
+            Assert.Equal (byLine ? "A1" : "B0", ReadTopLine ());
+
+            listView.VerticalScrollBar.Value = 2;
+            app.LayoutAndDraw ();
+
+            Assert.Equal (2, listView.Viewport.Y);
+            Assert.Equal (byLine ? "B0" : "C0", ReadTopLine ());
+            Assert.Equal (0, listView.SelectedItem);
+            Assert.Equal ([0, 2], listView.GetAllMarkedItems ());
+            Assert.Equal (0, selectionChanges);
+
+            string ReadTopLine () => app.Driver!.Contents! [0, 0].Grapheme + app.Driver.Contents [0, 1].Grapheme;
+        });
+    }
+
+    // Codex - GPT-6
+    [Fact]
+    public void LineScrolling_CanStopInsideLeadingHeaderAndTrailingFooter ()
+    {
+        using ListView listView = new ();
+        listView.Width = 8;
+        listView.Height = 2;
+        listView.ItemHeight = 2;
+        listView.ViewportSettings |= ViewportSettingsFlags.HasVerticalScrollBar;
+        listView.ShowColumnHeaders = true;
+        listView.ShowColumnFooters = true;
+        listView.HeaderPlacement = ListView.ColumnHeaderPlacement.BeforeFirstItem;
+        listView.FooterPlacement = ListView.ColumnFooterPlacement.AfterLastItem;
+        listView.ColumnHeaders = [new ListView.ColumnHeader { HeaderName = "H0\nH1", Height = 2, HeaderHorizontalAlignment = Alignment.Start }];
+        listView.ColumnFooters = [new ListView.ColumnFooter { FooterName = "F0\nF1\nF2", Height = 3, HorizontalAlignment = Alignment.Start }];
+        listView.SetSource (new ObservableCollection<string> (["A0\nA1"]));
+
+        UseList (listView, 8, 2, app =>
+        {
+            listView.VerticalScrollBar.Value = 1;
+            app.LayoutAndDraw ();
+            Assert.Equal ("H1", ReadTopLine ());
+
+            listView.VerticalScrollBar.Value = int.MaxValue;
+            app.LayoutAndDraw ();
+            Assert.Equal (5, listView.VerticalScrollBar.Value);
+            Assert.Equal ("F1", ReadTopLine ());
+
+            string ReadTopLine () => app.Driver!.Contents! [0, 0].Grapheme + app.Driver.Contents [0, 1].Grapheme;
+        });
+    }
+
+    // Codex - GPT-6
+    [Fact]
+    public void LineScrolling_KeepsPinnedHeaderAndHitTestsPartiallyVisibleItems ()
+    {
+        using ListView listView = new ();
+        listView.Width = 6;
+        listView.Height = 4;
+        listView.ItemHeight = 2;
+        listView.ShowColumnHeaders = true;
+        listView.ColumnHeaders = [new ListView.ColumnHeader { HeaderName = "Head", HeaderHorizontalAlignment = Alignment.Start }];
+        listView.SetSource (new ObservableCollection<string> (["A0\nA1", "B0\nB1", "C0\nC1"]));
+
+        UseList (listView, 6, 4, app =>
+        {
+            app.Mouse.RaiseMouseEvent (new Mouse { ScreenPosition = new Point (0, 1), Flags = MouseFlags.WheeledDown });
+            app.LayoutAndDraw ();
+
+            DriverAssert.AssertDriverContentsWithFrameAre ("Head\nA1\nB0\nB1", _output, app.Driver);
+            app.Mouse.RaiseMouseEvent (new Mouse { ScreenPosition = new Point (0, 2), Flags = MouseFlags.LeftButtonClicked });
+            Assert.Equal (1, listView.SelectedItem);
         });
     }
 
@@ -7288,6 +7392,7 @@ Five ",
     {
         ListView listView = new ()
         {
+            ScrollByLine = false,
             Width = 6,
             Height = 3,
             ShowColumnHeaders = true,
@@ -7325,6 +7430,7 @@ Five ",
     {
         ListView listView = new ()
         {
+            ScrollByLine = false,
             Width = 6,
             Height = 4,
             ShowColumnHeaders = true,
@@ -7404,6 +7510,7 @@ Five ",
     {
         ListView fits = new ()
         {
+            ScrollByLine = false,
             Width = 6,
             Height = 4,
             ShowColumnHeaders = true,
@@ -7414,6 +7521,7 @@ Five ",
 
         ListView spillsByHeader = new ()
         {
+            ScrollByLine = false,
             Width = 6,
             Height = 4,
             ShowColumnHeaders = true,
@@ -7424,6 +7532,7 @@ Five ",
 
         ListView fillsWhenScrolled = new ()
         {
+            ScrollByLine = false,
             Width = 6,
             Height = 4,
             ShowColumnHeaders = true,
@@ -7443,6 +7552,7 @@ Five ",
     {
         ListView listView = new ()
         {
+            ScrollByLine = false,
             Width = 6,
             Height = 4,
             ShowColumnHeaders = true,
@@ -7495,6 +7605,7 @@ Five ",
     {
         ListView listView = new ()
         {
+            ScrollByLine = false,
             Width = 6,
             Height = 4,
             ItemAutoHeight = true,
@@ -7528,6 +7639,7 @@ Five ",
     {
         ListView listView = new ()
         {
+            ScrollByLine = false,
             Width = 8,
             Height = 3,
             AllowsSorting = true,
@@ -7564,6 +7676,7 @@ Five ",
     {
         ListView trailing = new ()
         {
+            ScrollByLine = false,
             Width = 6,
             Height = 3,
             ShowColumnHeaders = true,
@@ -7603,6 +7716,7 @@ Five ",
 
         ListView pinnedBottom = new ()
         {
+            ScrollByLine = false,
             Width = 6,
             Height = 3,
             ShowColumnHeaders = true,
