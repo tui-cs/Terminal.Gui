@@ -17,7 +17,8 @@ public partial class ListView
         }
 
         Attribute current = Attribute.Default;
-        int item = Viewport.Y;
+        int topItem = TopItem;
+        int item = topItem;
 
         // Reserve mark glyph + separator column. If a configured mark glyph is wide, it can consume the separator.
         int reservedMarkColumns = ShowMarks ? 2 : 0;
@@ -50,13 +51,15 @@ public partial class ListView
                 && item >= (Source?.Count ?? 0))
             {
                 drewTrailingFooter = true;
-                current = DrawColumnFooter (current, row);
-                row += FooterRowCount;
+                int skippedFooterRows = item == topItem ? Math.Min (TopRowOffset, FooterRowCount) : 0;
+                current = DrawColumnFooter (current, row - skippedFooterRows);
+                row += FooterRowCount - skippedFooterRows;
 
                 continue;
             }
 
-            int rowStep = RowsForItem (item);
+            int skippedItemRows = item == topItem ? SkippedItemRows : 0;
+            int rowStep = RowsForItem (item) - skippedItemRows;
             bool isSelected = item == SelectedItem;
             bool isMarked = item < Source?.Count && Source?.IsMarked (item) is true;
 
@@ -206,7 +209,7 @@ public partial class ListView
                 }
 
                 int contentCol = reservedMarkColumns > 0 ? reservedMarkColumns : markWidth;
-                Source.Render (this, isSelected, item, contentCol, row, Viewport.Width - contentCol, Viewport.X);
+                RenderVisibleItem (item, isSelected, contentCol, row, skippedItemRows);
             }
 
             row += rowStep;
@@ -223,6 +226,36 @@ public partial class ListView
         }
 
         return true;
+    }
+
+    private void RenderVisibleItem (int item, bool selected, int col, int row, int skippedRows)
+    {
+        if (skippedRows == 0)
+        {
+            Source!.Render (this, selected, item, col, row - skippedRows, Viewport.Width - col, Viewport.X);
+
+            return;
+        }
+
+        Region? originalClip = GetClip ();
+        Rectangle visibleRows = ViewportToScreen (new Rectangle (0, row, Viewport.Width, Viewport.Height - row));
+        Region clip = new (visibleRows);
+
+        if (originalClip is not null)
+        {
+            clip.Intersect (originalClip);
+        }
+
+        SetClip (clip);
+
+        try
+        {
+            Source!.Render (this, selected, item, col, row - skippedRows, Viewport.Width - col, Viewport.X);
+        }
+        finally
+        {
+            SetClip (originalClip);
+        }
     }
 
     private void DrawDetachedFooter (Attribute current)
@@ -255,7 +288,7 @@ public partial class ListView
             current = headerAttribute;
         }
 
-        int band = HeaderRowCount;
+        int band = VisibleHeaderRows;
 
         if (ShowMarks)
         {
@@ -270,9 +303,9 @@ public partial class ListView
         int contentCol = MarkWidth;
         int headerWidth = Math.Max (0, Viewport.Width - contentCol);
 
-        if (Source is IListViewLayout)
+        if (Source is IListViewLayout layout)
         {
-            Source.Render (this, false, Viewport.Y, contentCol, 0, headerWidth, Viewport.X);
+            layout.RenderColumnHeader (this, contentCol, -SkippedHeaderRows, headerWidth, Viewport.X);
 
             return current;
         }
@@ -296,7 +329,7 @@ public partial class ListView
 
         if (ShowMarks)
         {
-            for (int r = 0; r < band && row + r < Viewport.Height; r++)
+            for (int r = Math.Max (0, -row); r < band && row + r < Viewport.Height; r++)
             {
                 Move (0, row + r);
                 AddRune ((Rune)' ');
@@ -326,7 +359,7 @@ public partial class ListView
     {
         int band = FooterRowCount;
 
-        for (int r = 0; r < band && row + r < Viewport.Height; r++)
+        for (int r = Math.Max (0, -row); r < band && row + r < Viewport.Height; r++)
         {
             string text = FormatDetachedFooter (width, r);
             Move (Math.Max (col - viewportX, 0), row + r);
@@ -441,10 +474,10 @@ public partial class ListView
     {
         int band = HeaderRowCount;
 
-        for (int r = 0; r < band && r < Viewport.Height; r++)
+        for (int r = SkippedHeaderRows; r < band && r - SkippedHeaderRows < Viewport.Height; r++)
         {
             string text = FormatDetachedHeader (width, r);
-            Move (Math.Max (col - viewportX, 0), r);
+            Move (Math.Max (col - viewportX, 0), r - SkippedHeaderRows);
             DrawClippedListText (this, text, width, viewportX);
         }
     }

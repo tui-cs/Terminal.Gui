@@ -771,8 +771,8 @@ public partial class ListView : View, IDesignable, IValue<int?>
     internal int VisibleHeaderRows =>
         PinnedHeaderRows > 0
             ? PinnedHeaderRows
-            : Viewport.Y <= 0
-                ? LeadingHeaderRows
+            : TopItem <= 0
+                ? LeadingHeaderRows - SkippedHeaderRows
                 : 0;
 
     /// <summary>Rows reserved at the bottom when the footer is pinned there.</summary>
@@ -851,7 +851,7 @@ public partial class ListView : View, IDesignable, IValue<int?>
     #region Viewport/ContentSize Management
 
     /// <inheritdoc/>
-    protected override void OnViewportChanged (DrawEventArgs e) => UpdateContentSize ();
+    protected override void OnViewportChanged (DrawEventArgs e) => UpdateContentSize (Viewport.Width != e.OldViewport.Width);
 
     /// <summary>
     ///     INTERNAL: Gets the columns reserved for mark rendering (mark glyph + separator column). Wide glyphs may
@@ -867,7 +867,7 @@ public partial class ListView : View, IDesignable, IValue<int?>
     {
         get
         {
-            int rows = ItemAreaRows;
+            int rows = ItemAreaRows + SkippedItemRows;
 
             if (!ItemAutoHeight)
             {
@@ -887,7 +887,7 @@ public partial class ListView : View, IDesignable, IValue<int?>
             }
 
             PrepareItemHeights ();
-            int index = Math.Max (0, Viewport.Y);
+            int index = Math.Max (0, TopItem);
             int used = 0;
             int count = 0;
 
@@ -935,6 +935,11 @@ public partial class ListView : View, IDesignable, IValue<int?>
     {
         int count = Source?.Count ?? 0;
 
+        if (UsesLineScrolling)
+        {
+            return GetLineContentHeight ();
+        }
+
         if (!ItemAutoHeight)
         {
             if (count == 0 || (ItemHeight <= 1 && !ShowColumnHeaders && PinnedFooterRows == 0 && TrailingFooterRows == 0))
@@ -961,7 +966,7 @@ public partial class ListView : View, IDesignable, IValue<int?>
                 return Math.Max (count, maxTop + Viewport.Height);
             }
 
-            int visible = VisibleItemCount;
+            int visible = ItemAreaRows / itemHeight;
 
             if (TrailingFooterRows > 0)
             {
@@ -1016,8 +1021,8 @@ public partial class ListView : View, IDesignable, IValue<int?>
     /// <summary>Item index at a content row below the header, measured from <see cref="View.Viewport"/>.</summary>
     private int ItemIndexAtRow (int row)
     {
-        int index = Math.Max (0, Viewport.Y);
-        int remaining = Math.Max (0, row);
+        int index = Math.Max (0, TopItem);
+        int remaining = Math.Max (0, row) + SkippedItemRows;
         int count = Source?.Count ?? 0;
 
         while (index < count)
@@ -1050,8 +1055,8 @@ public partial class ListView : View, IDesignable, IValue<int?>
         }
 
         int count = Source?.Count ?? 0;
-        int index = Math.Max (0, Viewport.Y);
-        int remaining = Math.Max (0, rowBelowHeader);
+        int index = Math.Max (0, TopItem);
+        int remaining = Math.Max (0, rowBelowHeader) + (index >= count ? TopRowOffset : SkippedItemRows);
 
         if (ItemAutoHeight)
         {
@@ -1161,8 +1166,13 @@ public partial class ListView : View, IDesignable, IValue<int?>
         return top;
     }
 
-    private void UpdateContentSize ()
+    private void UpdateContentSize (bool invalidateLines = true)
     {
+        if (invalidateLines)
+        {
+            _itemLineStarts = null;
+        }
+
         int height = Source is null ? Viewport.Height : CalculateContentHeight ();
         int width = Source is null ? 0 : EffectiveMaxItemLength;
 

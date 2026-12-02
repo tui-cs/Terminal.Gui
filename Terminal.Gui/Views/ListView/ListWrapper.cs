@@ -144,13 +144,6 @@ public class ListWrapper<T> : IListDataSource, IListViewLayout, IListViewSortabl
     /// <inheritdoc/>
     public void Render (ListView container, bool marked, int item, int col, int line, int width, int viewportX = 0)
     {
-        if (container.VisibleHeaderRows > 0 && line == 0)
-        {
-            RenderHeader (container, col, line, width, viewportX);
-
-            return;
-        }
-
         if (!container.ItemAutoHeight && container.ItemHeight <= 1 && container.ColumnHeaders is not { Count: > 0 })
         {
             container.Move (Math.Max (col - viewportX, 0), line);
@@ -1104,7 +1097,7 @@ public class ListWrapper<T> : IListDataSource, IListViewLayout, IListViewSortabl
         return Math.Max (max, cellWidth);
     }
 
-    private void RenderHeader (ListView container, int col, int line, int width, int viewportX)
+    void IListViewLayout.RenderColumnHeader (ListView container, int col, int line, int width, int viewportX)
     {
         if (_columnWidths.Length == 0 && container.ColumnHeaders is { Count: > 0 })
         {
@@ -1113,7 +1106,7 @@ public class ListWrapper<T> : IListDataSource, IListViewLayout, IListViewSortabl
 
         int band = container.HeaderRowCount;
 
-        for (int r = 0; r < band; r++)
+        for (int r = Math.Max (0, -line); r < band; r++)
         {
             if (line + r >= container.Viewport.Height)
             {
@@ -1140,7 +1133,7 @@ public class ListWrapper<T> : IListDataSource, IListViewLayout, IListViewSortabl
 
         int band = listView.FooterRowCount;
 
-        for (int r = 0; r < band; r++)
+        for (int r = Math.Max (0, -line); r < band; r++)
         {
             if (line + r >= listView.Viewport.Height)
             {

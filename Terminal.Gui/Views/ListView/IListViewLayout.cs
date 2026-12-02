@@ -24,6 +24,9 @@ internal interface IListViewLayout
     /// <returns>The row count for that item.</returns>
     int MeasureItemHeight (ListView listView, int item);
 
+    /// <summary>Draws the column header band.</summary>
+    void RenderColumnHeader (ListView listView, int col, int line, int width, int viewportX);
+
     /// <summary>Draws the column footer band.</summary>
     /// <param name="listView">The <see cref="ListView"/> that is drawing.</param>
     /// <param name="col">The first content column, after any mark columns.</param>

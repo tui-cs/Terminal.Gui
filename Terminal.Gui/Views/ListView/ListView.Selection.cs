@@ -1,4 +1,4 @@
-﻿namespace Terminal.Gui.Views;
+namespace Terminal.Gui.Views;
 
 public partial class ListView
 {
@@ -213,14 +213,14 @@ public partial class ListView
             return;
         }
 
-        if (SelectedItem < Viewport.Y)
+        if (SelectedItem < TopItem)
         {
-            Viewport = Viewport with { Y = SelectedItem.Value };
+            ScrollToItem (SelectedItem.Value);
         }
-        else if (Viewport.Height > 0 && SelectedItem >= Viewport.Y + PageSize)
+        else if (Viewport.Height > 0 && SelectedItem >= TopItem + PageSize)
         {
             int top = ItemAutoHeight ? TopIndexShowing (SelectedItem.Value) : SelectedItem.Value - PageSize + 1;
-            Viewport = Viewport with { Y = Math.Max (top, 0) };
+            ScrollToItem (Math.Max (top, 0));
         }
     }
 

@@ -160,7 +160,7 @@ public partial class ListView
             PrepareItemHeights ();
         }
 
-        int index = ItemAutoHeight ? ItemIndexAtRow (row) : Viewport.Y + row / Math.Max (ItemHeight, 1);
+        int index = ItemIndexAtRow (row);
 
         if (Source is null || index >= Source.Count)
         {

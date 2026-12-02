@@ -37,10 +37,10 @@ public partial class ListView
             // Can move down by one.
             newItem = SelectedItem.Value + 1;
         }
-        else if (Viewport.Height > 0 && SelectedItem >= Viewport.Y + PageSize)
+        else if (Viewport.Height > 0 && SelectedItem >= TopItem + PageSize)
         {
             // Just scroll viewport
-            Viewport = Viewport with { Y = Source.Count - PageSize };
+            ScrollToItem (Source.Count - PageSize);
 
             return true;
         }
@@ -57,13 +57,13 @@ public partial class ListView
 
         SetSelection (newItem, extend);
 
-        if (SelectedItem >= Viewport.Y + PageSize)
+        if (SelectedItem >= TopItem + PageSize)
         {
-            Viewport = Viewport with { Y = Viewport.Y + 1 };
+            ScrollToItem (TopItem + 1);
         }
-        else if (SelectedItem < Viewport.Y)
+        else if (SelectedItem < TopItem)
         {
-            Viewport = Viewport with { Y = SelectedItem!.Value };
+            ScrollToItem (SelectedItem!.Value);
         }
 
         return true;
@@ -86,14 +86,11 @@ public partial class ListView
         int newItem = Source.Count - 1;
         SetSelection (newItem, extend);
 
-        if (Viewport.Y + SelectedItem > PageSize - 1)
+        if (TopItem + SelectedItem > PageSize - 1)
         {
-            Viewport = Viewport with
-            {
-                Y = SelectedItem < PageSize - 1
-                        ? Math.Max (PageSize - SelectedItem!.Value + 1, 0)
-                        : Math.Max (SelectedItem!.Value - PageSize + 1, 0)
-            };
+            ScrollToItem (SelectedItem < PageSize - 1
+                              ? Math.Max (PageSize - SelectedItem!.Value + 1, 0)
+                              : Math.Max (SelectedItem!.Value - PageSize + 1, 0));
 
             EnsureSelectedItemVisible ();
         }
@@ -116,7 +113,7 @@ public partial class ListView
         }
 
         SetSelection (0, extend);
-        Viewport = Viewport with { Y = SelectedItem!.Value };
+        ScrollToItem (SelectedItem!.Value);
 
         return true;
     }
@@ -154,7 +151,7 @@ public partial class ListView
 
         if (Source.Count >= PageSize)
         {
-            Viewport = Viewport with { Y = SelectedItem!.Value };
+            ScrollToItem (SelectedItem!.Value);
         }
         else
         {
@@ -191,7 +188,7 @@ public partial class ListView
         }
 
         SetSelection (newItem, extend);
-        Viewport = Viewport with { Y = SelectedItem!.Value };
+        ScrollToItem (SelectedItem!.Value);
 
         return true;
     }
@@ -235,10 +232,10 @@ public partial class ListView
                 newItem = Source.Count - 1;
             }
         }
-        else if (SelectedItem < Viewport.Y)
+        else if (SelectedItem < TopItem)
         {
             // Just scroll viewport
-            Viewport = Viewport with { Y = SelectedItem.Value };
+            ScrollToItem (SelectedItem.Value);
 
             return true;
         }
@@ -255,13 +252,13 @@ public partial class ListView
 
         SetSelection (newItem, extend);
 
-        if (SelectedItem < Viewport.Y)
+        if (SelectedItem < TopItem)
         {
-            Viewport = Viewport with { Y = SelectedItem!.Value };
+            ScrollToItem (SelectedItem!.Value);
         }
-        else if (SelectedItem > Viewport.Y + PageSize)
+        else if (SelectedItem > TopItem + PageSize)
         {
-            Viewport = Viewport with { Y = SelectedItem!.Value - PageSize + 1 };
+            ScrollToItem (SelectedItem!.Value - PageSize + 1);
         }
 
         return true;
