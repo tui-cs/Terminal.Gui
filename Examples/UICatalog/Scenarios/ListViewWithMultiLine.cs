@@ -19,7 +19,8 @@ public class ListViewWithMultiLine : Scenario
         "String array columns",
         "Empty list",
         "Headers/Footers only",
-        "Column wrap"
+        "Column wrap",
+        "Horizontal scroll with wide graphemes"
     ];
 
     private IApplication? _app;
@@ -38,6 +39,7 @@ public class ListViewWithMultiLine : Scenario
     private Label? _footerPlaceLabel;
     private CheckBox? _showHeaders;
     private CheckBox? _showFooters;
+    private CheckBox? _showHorizontal;
     private int _mode;
     private bool _updatingHeight;
     private bool _updatingHeaderHeight;
@@ -162,13 +164,13 @@ public class ListViewWithMultiLine : Scenario
                                       };
         appWindow.Add (markMultiple);
 
-        CheckBox showHorizontal = new ()
+        _showHorizontal = new CheckBox
         {
             X = Pos.Right (markMultiple) + 1,
             Y = Pos.Top (markMultiple),
             Text = "Show hori_zontal"
         };
-        showHorizontal.ValueChanging += (_, e) =>
+        _showHorizontal.ValueChanging += (_, e) =>
                                         {
                                             if (_listView is null)
                                             {
@@ -184,11 +186,11 @@ public class ListViewWithMultiLine : Scenario
                                                 _listView.ViewportSettings &= ~ViewportSettingsFlags.HasHorizontalScrollBar;
                                             }
                                         };
-        appWindow.Add (showHorizontal);
+        appWindow.Add (_showHorizontal);
 
         CheckBox showVertical = new ()
         {
-            X = Pos.Right (showHorizontal) + 1,
+            X = Pos.Right (_showHorizontal) + 1,
             Y = Pos.Top (markMultiple),
             Text = "Show _vertical"
         };
@@ -739,6 +741,58 @@ public class ListViewWithMultiLine : Scenario
                 }
 
                 _showHeaders?.Value = CheckState.Checked;
+
+                break;
+            case 8:
+                string unicodeHeader = string.Concat (Enumerable.Repeat ("界 Header  😀 Emoji  👩‍💻 ZWJ  ", 12));
+                string unicodeFooter = string.Concat (Enumerable.Repeat ("👨‍👩‍👧‍👦 Footer  😺 Emoji  漢 Wide  ", 12));
+                _showHorizontal?.Value = CheckState.Checked;
+                _listView.ItemAutoHeight = false;
+                _listView.ItemHeight = 1;
+                _listView.ItemsHorizontalAlignment = Alignment.Start;
+                _listView.HeaderPlacement = ListView.ColumnHeaderPlacement.Top;
+                _listView.FooterPlacement = ListView.ColumnFooterPlacement.Bottom;
+                _listView.ColumnHeaders =
+                [
+                    new ListView.ColumnHeader
+                    {
+                        HeaderName = unicodeHeader,
+                        WrapText = false,
+                        HeaderHorizontalAlignment = Alignment.Start,
+                        MemberHorizontalAlignment = Alignment.Start
+                    }
+                ];
+                _showHeaders?.Value = CheckState.Checked;
+                EnableFooters (
+                [
+                    new ListView.ColumnFooter
+                    {
+                        FooterName = unicodeFooter,
+                        WrapText = false,
+                        HorizontalAlignment = Alignment.Start
+                    }
+                ]);
+                ObservableCollection<string> wideRows =
+                [
+                    string.Concat (Enumerable.Repeat ("界AB  漢CD  ", 20)),
+                    string.Concat (Enumerable.Repeat ("👩‍💻AB  👨‍👩‍👧‍👦CD  ", 20)),
+                    string.Concat (Enumerable.Repeat ("界👩‍💻AB  漢👨‍👩‍👧‍👦CD  ", 20))
+                ];
+                _listView.SetSource (wideRows);
+
+                if (_headerHeightField is not null)
+                {
+                    _updatingHeaderHeight = true;
+                    _headerHeightField.Text = "1";
+                    _updatingHeaderHeight = false;
+                }
+
+                if (_footerHeightField is not null)
+                {
+                    _updatingFooterHeight = true;
+                    _footerHeightField.Text = "1";
+                    _updatingFooterHeight = false;
+                }
 
                 break;
         }
