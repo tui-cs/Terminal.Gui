@@ -68,6 +68,9 @@ public class RasterImageCommand
     /// </summary>
     public SixelEncoder? Encoder { get; set; }
 
+    // Sixel pixels can end inside a cell. The output needs the cell size to clear that edge.
+    internal Size? SixelCellPixelSize { get; set; }
+
     /// <summary>
     ///     Gets or sets whether the image needs to be emitted during the next driver write.
     /// </summary>

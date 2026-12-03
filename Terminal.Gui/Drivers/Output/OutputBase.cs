@@ -1309,6 +1309,11 @@ public abstract class OutputBase
                     continue;
                 }
 
+                if (!UseKittyGraphics && command.SixelCellPixelSize is { Width: > 0, Height: > 0 } cellPixels)
+                {
+                    ClearPartialSixelCells (buffer, visibleCells, pixels, cellPixels);
+                }
+
                 int imageId = trackKitty ? GetKittyImageId (command.Id!, rectIndex) : 0;
                 SetCursorPositionImpl (visibleCells.X, visibleCells.Y);
                 if (trackKitty)
@@ -1337,6 +1342,33 @@ public abstract class OutputBase
             }
 
             command.IsDirty = false;
+        }
+    }
+
+    // Text output skips raster-owned blanks. Clear the cells that the new Sixel leaves
+    // partially uncovered before sending it so the previous frame cannot show through.
+    private void ClearPartialSixelCells (IOutputBuffer buffer, Rectangle placement, Color [,] pixels, Size cellPixels)
+    {
+        int rightEdge = placement.Left + pixels.GetLength (0) / cellPixels.Width;
+        int bottomEdge = placement.Top + pixels.GetLength (1) / cellPixels.Height;
+        Rectangle visible = Rectangle.Intersect (placement, new Rectangle (0, 0, buffer.Cols, buffer.Rows));
+
+        if (buffer.Contents is not { } contents || visible.Width <= 0 || visible.Height <= 0)
+        {
+            return;
+        }
+
+        for (int row = visible.Top; row < visible.Bottom; row++)
+        {
+            int start = row < bottomEdge ? Math.Max (visible.Left, rightEdge) : visible.Left;
+
+            for (int col = start; col < visible.Right; col++)
+            {
+                if (IsRasterOwnedBlankCell (contents [row, col]) && SetCursorPositionImpl (col, row))
+                {
+                    WriteTransparentBlankCell ();
+                }
+            }
         }
     }
 

@@ -51,7 +51,7 @@ public class Images : Scenario
         IDriver driver = app.Driver ?? throw new InvalidOperationException ("The application driver was not initialized.");
         _app = app;
 
-        _win = new Window { Title = $"{Application.GetDefaultKey (Command.Quit)} to Quit - Scenario: {GetName ()}" };
+        _win = new ImagesWindow (this) { Title = $"{Application.GetDefaultKey (Command.Quit)} to Quit - Scenario: {GetName ()}" };
 
         View tabCell = new () { Title = "_Cell renderer", Width = Dim.Fill (), Height = Dim.Fill () };
         _tabRaster = new View { Title = "_Raster graphics", Width = Dim.Fill (), Height = Dim.Fill () };
@@ -281,10 +281,9 @@ public class Images : Scenario
         _rasterImageView = new ImageView
         {
             CanFocus = true,
-            Width = 30,
+            Width = Dim.Fill (to: _rasterSettings),
             Height = 10,
             BorderStyle = LineStyle.Dotted,
-            Arrangement = ViewArrangement.Resizable,
             UseRasterGraphics = true,
             UseBackgroundRendering = true,
             Title = "Raster ImageView"
@@ -681,6 +680,24 @@ public class Images : Scenario
         if (_fire is not null)
         {
             GenerateRasterFire (false);
+        }
+    }
+
+    private sealed class ImagesWindow (Images scenario) : Window
+    {
+        internal override void CollectActiveRasterImageIds (HashSet<string> ids)
+        {
+            if (!Visible)
+            {
+                return;
+            }
+
+            base.CollectActiveRasterImageIds (ids);
+
+            if (scenario._fire is not null)
+            {
+                ids.Add (FIRE_RASTER_IMAGE_ID);
+            }
         }
     }
 }

@@ -200,8 +200,11 @@ public partial class ImageView
             Pixels = _scaledImage,
             EncodedSixel = _encodedSixel,
             EncodedKitty = _encodedKitty,
-            DestinationCells = sixelDestinationCells,
+            // Keep the cached raster's full cell extent so the output layer can crop its pixels
+            // to the current viewport while a smaller render is pending.
+            DestinationCells = new Rectangle (sixelDestinationCells.Location, scaledCellSize),
             Encoder = SixelEncoder,
+            SixelCellPixelSize = request.Resolution,
             IsDirty = true
         };
 

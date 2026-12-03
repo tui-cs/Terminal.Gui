@@ -1539,6 +1539,45 @@ public class OutputBaseTests
     }
 
     [Fact]
+    public void Write_SixelRasterImage_ClearsPartiallyCoveredRightCellBeforeRepaint ()
+    {
+        StringBuilder terminalOutput = new ();
+        using AnsiOutput output = new (bytes =>
+                                       {
+                                           terminalOutput.Append (Encoding.UTF8.GetString (bytes));
+
+                                           return true;
+                                       });
+        output.UseKittyGraphics = false;
+        IOutputBuffer buffer = output.GetLastBuffer ()!;
+        buffer.SetSize (2, 1);
+
+        RasterImageCommand command = new ()
+        {
+            Id = "image",
+            Pixels = CreateSolidImage (20, 10, new Color (255, 0, 0)),
+            EncodedSixel = "\u001bPOLD\u001b\\",
+            DestinationCells = new Rectangle (0, 0, 2, 1),
+            SixelCellPixelSize = new Size (10, 10)
+        };
+        buffer.AddRasterImage (command);
+        output.Write (buffer);
+        Assert.DoesNotContain ("\u001b[39m\u001b[49m ", terminalOutput.ToString ());
+
+        terminalOutput.Clear ();
+        command.Pixels = CreateSolidImage (17, 10, new Color (0, 255, 0));
+        command.EncodedSixel = "\u001bPNEW\u001b\\";
+        command.IsDirty = true;
+        output.Write (buffer);
+
+        string rendered = terminalOutput.ToString ();
+        int clearIndex = rendered.IndexOf ("\u001b[1;2H\u001b[39m\u001b[49m ", StringComparison.Ordinal);
+        int imageIndex = rendered.IndexOf (command.EncodedSixel, StringComparison.Ordinal);
+        Assert.True (imageIndex > 0);
+        Assert.InRange (clearIndex, 0, imageIndex - 1);
+    }
+
+    [Fact]
     public void ToAnsi_SixelRasterImage_SkipsBlankCellsCoveredByRaster ()
     {
         AnsiOutput output = new () { UseKittyGraphics = false };

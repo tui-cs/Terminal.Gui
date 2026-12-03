@@ -349,6 +349,36 @@ public class ImageViewTests
         runnable.Dispose ();
     }
 
+    [Fact]
+    public void SixelRendering_ViewportShrinks_ClipsCachedRaster ()
+    {
+        using IApplication app = Application.Create ();
+        app.Init (DriverRegistry.Names.ANSI);
+
+        DriverImpl driver = (DriverImpl)app.Driver!;
+        driver.SetSixelSupport (new () { IsSupported = true, Resolution = new (10, 10), MaxPaletteColors = 256 });
+
+        using Runnable runnable = new ();
+        runnable.Width = 4;
+        runnable.Height = 4;
+        app.Begin (runnable);
+
+        ImageView imageView = new () { Width = 4, Height = 4, Image = CreateCoordinateImage (4, 4) };
+        runnable.Add (imageView);
+        app.LayoutAndDraw ();
+
+        RasterImageCommand original = Assert.Single (driver.GetOutputBuffer ().GetRasterImages ());
+        imageView.UseBackgroundRendering = true;
+        imageView.Width = 2;
+        app.LayoutAndDraw ();
+
+        RasterImageCommand duringResize = Assert.Single (driver.GetOutputBuffer ().GetRasterImages ());
+        Assert.Same (original.Pixels, duringResize.Pixels);
+        Assert.Equal (original.DestinationCells, duringResize.DestinationCells);
+        Assert.False (duringResize.Clip!.Contains (2, 0));
+        Assert.DoesNotContain (original.EncodedSixel!, driver.ToAnsi ());
+    }
+
     // Copilot - GPT-5.5
     [Fact]
     public void SixelRendering_SupportResolutionChange_RecomputesWithoutResize ()
