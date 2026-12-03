@@ -2115,7 +2115,7 @@ public abstract class LinearRangeViewBase<TOption, TValue> : View, IOrientation,
                     {
                         int prev = _setOptions [0];
 
-                        if (!_config._allowEmpty && prev == FocusedOption)
+                        if (prev == FocusedOption)
                         {
                             break;
                         }
@@ -2148,7 +2148,7 @@ public abstract class LinearRangeViewBase<TOption, TValue> : View, IOrientation,
                             _options [_setOptions [1]].OnUnSet ();
                             _setOptions [1] = FocusedOption;
                         }
-                        else if (FocusedOption >= _setOptions [0] && FocusedOption <= _setOptions [1] && _setOptions [1] - _setOptions [0] > 1)
+                        else if (FocusedOption > _setOptions [0] && FocusedOption < _setOptions [1])
                         {
                             if (FocusedOption < _lastFocusedOption)
                             {

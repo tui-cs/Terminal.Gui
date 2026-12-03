@@ -90,12 +90,34 @@ public class LinearRanges : Scenario
                                };
         mainWindow.Add (closed);
 
+        LinearRange<double> closedDouble = new ([0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1])
+        {
+            Title = "_Double (LinearRange<double>)",
+            X = 0,
+            Y = Pos.Bottom (closed),
+            Width = Dim.Percent (50),
+            BorderStyle = LineStyle.Single,
+            RangeKind = LinearRangeSpanKind.Closed,
+            RangeAllowSingle = false,
+            AllowEmpty = false
+        };
+
+        closedDouble.ValueChanged += (_, args) =>
+                                     {
+                                         LinearRangeSpan<double> v = args.NewValue;
+
+                                         eventSource.Add (
+                                                          $"Double ValueChanged: kind={v.Kind} start={v.Start} end={v.End} (idx {v.StartIndex}..{v.EndIndex})");
+                                         eventLog.MoveDown ();
+                                     };
+        mainWindow.Add (closedDouble);
+
         // ---- LinearRange<int> (left-bounded) ---------------------------------------------------
         LinearRange<int> leftBounded = new ([1, 2, 3, 4, 5])
         {
             Title = "_LeftBounded (LinearRange<int>)",
             X = 0,
-            Y = Pos.Bottom (closed),
+            Y = Pos.Bottom (closedDouble),
             Width = Dim.Percent (50),
             BorderStyle = LineStyle.Single,
             RangeKind = LinearRangeSpanKind.LeftBounded,
