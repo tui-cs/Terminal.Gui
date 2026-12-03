@@ -7,11 +7,8 @@ name: Notify clet
 # Design notes:
 #   - The version comes from the `published-version` artifact uploaded by
 #     publish.yml. This is deterministic — no NuGet search-API race.
-#   - We then poll NuGet's flat-container API (the endpoint that
-#     `dotnet restore` actually hits) until the package is downloadable.
-#     The flat-container is updated soon after publish; the search API
-#     (queried by `dotnet package search`) lags by minutes, which broke
-#     this workflow once before — see tui-cs/clet workflow run 25406348354.
+#   - We then request the exact .nupkg from NuGet's flat container until
+#     it is downloadable.
 #   - Channel is derived from the triggering workflow's branch:
 #     develop ⇒ tg-develop-published, anything else (main, release
 #     branches like v2.1.0-rc.4, tags) ⇒ tg-main-published.
@@ -55,19 +52,40 @@ jobs:
             echo "Channel: main ($TG_VER from $BRANCH)"
           fi
 
-      - name: Wait for NuGet flat-container to index the version
+      - name: Wait for the NuGet package to become downloadable
+        env:
+          TG_VERSION: ${{ steps.version.outputs.tg_version }}
         run: |
-          VER="${{ steps.version.outputs.tg_version }}"
-          for i in $(seq 1 60); do
-            if curl -fsS https://api.nuget.org/v3-flatcontainer/terminal.gui/index.json \
-               | jq -r '.versions[]' | grep -qx "$VER"; then
-              echo "Indexed on flat-container: $VER (after $((i*10))s)"
+          # Flat-container URLs use lowercase versions without build metadata.
+          version="${TG_VERSION%%+*}"
+          version="${version,,}"
+          url="https://api.nuget.org/v3-flatcontainer/terminal.gui/$version/terminal.gui.$version.nupkg"
+          deadline=$((SECONDS + 1800))
+          delay=10
+
+          while true; do
+            remaining=$((deadline - SECONDS))
+            if (( remaining <= 0 )); then
+              break
+            fi
+            request_timeout=$((remaining < 30 ? remaining : 30))
+            curl_exit=0
+            status=$(curl --silent --show-error --location --output /dev/null \
+              --max-time "$request_timeout" --write-out '%{http_code}' -- "$url") || curl_exit=$?
+            if [[ "$curl_exit" == 0 && "$status" == 200 ]]; then
+              echo "NuGet package is downloadable: Terminal.Gui $TG_VERSION"
               exit 0
             fi
-            echo "Waiting for $VER on NuGet flat-container ($i/60, 10s each)..."
-            sleep 10
+
+            echo "Waiting for Terminal.Gui $TG_VERSION (HTTP ${status:-000}, curl exit $curl_exit)"
+            remaining=$((deadline - SECONDS))
+            if (( remaining <= 0 )); then
+              break
+            fi
+            sleep "$((delay < remaining ? delay : remaining))"
+            delay=$((delay < 40 ? delay * 2 : 60))
           done
-          echo "::error::Timed out after 10min waiting for $VER on flat-container"
+          echo "::error::Timed out after 30 minutes waiting for $url"
           exit 1
 
       - name: Dispatch to tui-cs/clet
