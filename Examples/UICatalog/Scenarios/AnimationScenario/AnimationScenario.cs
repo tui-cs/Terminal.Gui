@@ -18,14 +18,12 @@ public class AnimationScenario : Scenario
         using IApplication app = Application.Create ();
         app.Init ();
 
-        using Window win = new ()
-        {
-            Title = GetQuitKeyAndName (),
-            X = 0,
-            Y = 0,
-            Width = Dim.Fill (),
-            Height = Dim.Fill ()
-        };
+        using Window win = new ();
+        win.Title = GetQuitKeyAndName ();
+        win.X = 0;
+        win.Y = 0;
+        win.Width = Dim.Fill ();
+        win.Height = Dim.Fill ();
 
         _imageView = new ImageView { Width = Dim.Fill (), Height = Dim.Fill ()! - 2 };
 
