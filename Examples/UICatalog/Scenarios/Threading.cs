@@ -32,12 +32,12 @@ public class Threading : Scenario
 
     public override void Main ()
     {
-
         using IApplication app = Application.Create ();
         app.Init ();
         _app = app;
 
-        using Window win = new () { Title = GetQuitKeyAndName () };
+        using Window win = new ();
+        win.Title = GetQuitKeyAndName ();
         _action = LoadData;
 
         _lambda = async () =>
@@ -173,6 +173,9 @@ public class Threading : Scenario
         win.IsModalChanged += WinLoaded;
 
         app.Run (win);
+
+        // Esc / Quit end the session without pressing Cancel — stop any in-flight load.
+        _cancellationTokenSource?.Cancel ();
     }
 
     private bool LogTimeout ()
@@ -222,50 +225,90 @@ public class Threading : Scenario
 
     private async void CallLoadItemsAsync ()
     {
-        _cancellationTokenSource = new CancellationTokenSource ();
-        _itemsList.Source = null;
-        LogJob ("Clicked the button");
-
-        if (_btnActionCancel.Text != "Cancel")
-        {
-            _btnActionCancel.Text = "Cancel";
-        }
-        else
+        // Cancel click: cancel the running load; do not replace the source.
+        if (_btnActionCancel.Text == "Cancel")
         {
             _btnActionCancel.Text = "Cancelable Load Items";
-            await _cancellationTokenSource.CancelAsync ();
+            await _cancellationTokenSource?.CancelAsync ()!;
+
+            return;
         }
+
+        // Capture before any await — fields may be reassigned or disposed after Run returns.
+        IApplication app = _app;
+        Button button = _btnActionCancel;
+        ListView itemsList = _itemsList;
+        ListView logJob = _logJob;
+        ObservableCollection<string> log = _log;
+
+        SessionToken owner = app.SessionStack?.FirstOrDefault (
+            token => ReferenceEquals (token.Runnable, app.TopRunnable));
+
+        if (owner is null)
+        {
+            return;
+        }
+
+        _cancellationTokenSource?.Dispose ();
+        CancellationTokenSource load = new ();
+        _cancellationTokenSource = load;
+        CancellationToken cancellationToken = load.Token;
+
+        itemsList.Source = null;
+        button.Text = "Cancel";
+        LogJobOn (log, logJob, "Clicked the button");
+        LogJobOn (log, logJob, $"Calling task Thread:{Thread.CurrentThread.ManagedThreadId} {DateTime.Now}");
 
         try
         {
-            if (_cancellationTokenSource.Token.IsCancellationRequested)
+            ObservableCollection<string> items = await Task.Run (
+                () => LoadItemsAsync (cancellationToken),
+                cancellationToken).ConfigureAwait (false);
+
+            // Marshal UI updates onto the session's UI thread (same idea as MethodAsync).
+            await app.InvokeAsync (
+                owner,
+                () =>
+                {
+                    LogJobOn (log, logJob, $"Returned from task Thread:{Thread.CurrentThread.ManagedThreadId} {DateTime.Now}");
+                    itemsList.SetSource (items);
+                    itemsList.SetNeedsDraw ();
+                    LogJobOn (log, logJob, $"Finished populate list view Thread:{Thread.CurrentThread.ManagedThreadId} {DateTime.Now}");
+                    button.Text = "Cancelable Load Items";
+                },
+                cancellationToken).ConfigureAwait (false);
+        }
+        catch (OperationCanceledException)
+        {
+            // Cancel button, Esc/Quit, or session ended before the result reached the UI.
+            string cancellationLog = $"Cancellation observed Thread:{Thread.CurrentThread.ManagedThreadId} {DateTime.Now}";
+            try
             {
-                _cancellationTokenSource.Token.ThrowIfCancellationRequested ();
+                await app.InvokeAsync (
+                    owner,
+                    () =>
+                    {
+                        LogJobOn (log, logJob, "Task was canceled!");
+                        LogJobOn (log, logJob, cancellationLog);
+
+                        if (ReferenceEquals (_cancellationTokenSource, load))
+                        {
+                            button.Text = "Cancelable Load Items";
+                        }
+                    });
             }
-
-            LogJob ($"Calling task Thread:{Thread.CurrentThread.ManagedThreadId} {DateTime.Now}");
-            ObservableCollection<string> items = await Task.Run (LoadItemsAsync, _cancellationTokenSource.Token);
-
-            if (!_cancellationTokenSource.IsCancellationRequested)
+            catch (OperationCanceledException)
             {
-                LogJob (
-                        $"Returned from task Thread:{Thread.CurrentThread.ManagedThreadId} {DateTime.Now}"
-                       );
-                await _itemsList.SetSourceAsync (items);
-
-                LogJob (
-                        $"Finished populate list view Thread:{Thread.CurrentThread.ManagedThreadId} {DateTime.Now}"
-                       );
-                _btnActionCancel.Text = "Cancelable Load Items";
+                // Session already gone.
             }
-            else
+            catch (NotInitializedException)
             {
-                LogJob ("Task was canceled!");
+                // App disposed.
             }
         }
-        catch (OperationCanceledException ex)
+        catch (NotInitializedException)
         {
-            LogJob (ex.Message);
+            // App disposed while the background request was still running.
         }
     }
 
@@ -297,26 +340,35 @@ public class Threading : Scenario
             "Eight",
             "Nine",
             "Ten",
-            "Four",
-            "Five",
-            "Six",
-            "Seven",
-            "Eight",
-            "Nine",
-            "Ten"
+            "Eleven",
+            "Twelve",
+            "Thirteen",
+            "Fourteen",
+            "Fifteen",
+            "Sixteen",
+            "Seventeen",
+            "Eighteen",
+            "Nineteen",
+            "Twenty"
         ];
     }
 
-    private async Task<ObservableCollection<string>> LoadItemsAsync ()
+    private async Task<ObservableCollection<string>> LoadItemsAsync (CancellationToken cancellationToken)
     {
-        // Do something that takes lot of times.
-        LogJob ($"Starting delay Thread:{Thread.CurrentThread.ManagedThreadId} {DateTime.Now}");
-        await Task.Delay (5000);
-        LogJob ($"Finished delay Thread:{Thread.CurrentThread.ManagedThreadId} {DateTime.Now}");
+        // Honor cancel so Esc / Cancel stops the delay instead of finishing after shutdown.
+        await Task.Delay (5000, cancellationToken).ConfigureAwait (false);
 
         return ["One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten"];
     }
 
+    // Safe when called only on the UI thread (or with already-captured collections).
+    private void LogJobOn (ObservableCollection<string> log, ListView logJob, string job)
+    {
+        log.Add (job);
+        logJob.MoveDown ();
+    }
+
+    // Keep existing LogJob for the other demo buttons (still UI-thread only):
     private void LogJob (string job)
     {
         _log.Add (job);
