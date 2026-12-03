@@ -26,7 +26,5 @@ updates:
         update-types: ["version-update:semver-major"]
       - dependency-name: "GitVersion.Tool"
         update-types: ["version-update:semver-major"]
-      # https://github.com/tui-cs/Terminal.Gui/issues/5806
-      - dependency-name: "SixLabors.ImageSharp"
 
 # Built with ❤ by [Pipeline Foundation](https://pipeline.foundation)

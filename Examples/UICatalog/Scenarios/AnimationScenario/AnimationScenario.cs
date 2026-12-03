@@ -2,9 +2,7 @@
 using System.Diagnostics;
 using System.Reflection;
 using System.Text;
-using SixLabors.ImageSharp;
-using SixLabors.ImageSharp.PixelFormats;
-using SixLabors.ImageSharp.Processing;
+using SkiaSharp;
 
 namespace UICatalog.Scenarios;
 
@@ -76,7 +74,7 @@ public class AnimationScenario : Scenario
             return;
         }
 
-        _imageView!.SetImage (Image.Load<Rgba32> (File.ReadAllBytes (f.FullName)));
+        _imageView!.SetImage (f.FullName);
 
         Task.Run (() =>
                   {
@@ -156,55 +154,42 @@ public class AnimationScenario : Scenario
 
     private class ImageView : View
     {
-        private string []? _brailleCache;
+        private string? [] _brailleCache = [];
+        private SKCodec? _codec;
         private int _currentFrame;
-        private int _frameCount;
-        private Image<Rgba32> []? _fullResImages;
-        private Image<Rgba32> []? _matchSizes;
         private Rectangle _oldSize = Rectangle.Empty;
-        public void NextFrame () => _currentFrame = (_currentFrame + 1) % _frameCount;
+        public void NextFrame () => _currentFrame = (_currentFrame + 1) % _brailleCache.Length;
+
+        protected override void Dispose (bool disposing)
+        {
+            if (disposing)
+            {
+                _codec?.Dispose ();
+                _codec = null;
+            }
+
+            base.Dispose (disposing);
+        }
 
         protected override bool OnDrawingContent (DrawContext? context)
         {
-            if (_frameCount == 0)
+            int size = Math.Min (Viewport.Width, Viewport.Height) * BitmapToBraille.CHAR_HEIGHT;
+
+            if (_codec is not { } codec || size <= 0)
             {
                 return false;
             }
 
             if (_oldSize != Viewport)
             {
-                // Invalidate cached images now size has changed
-                _matchSizes = new Image<Rgba32> [_frameCount];
-                _brailleCache = new string [_frameCount];
+                Array.Clear (_brailleCache);
                 _oldSize = Viewport;
             }
 
-            Image<Rgba32>? imgScaled = _matchSizes? [_currentFrame];
-            string? braille = _brailleCache? [_currentFrame];
+            string braille = _brailleCache [_currentFrame] ??= RenderFrame (codec, _currentFrame, size);
+            string [] lines = braille.Split ('\n');
 
-            if (imgScaled == null)
-            {
-                Image<Rgba32>? imgFull = _fullResImages? [_currentFrame];
-
-                // keep aspect ratio
-                int newSize = Math.Min (Viewport.Width, Viewport.Height);
-
-                // generate one
-                if (_matchSizes is { } && imgFull is { })
-                {
-                    _matchSizes [_currentFrame] =
-                        imgScaled = imgFull.Clone (x => x.Resize (newSize * BitmapToBraille.CHAR_HEIGHT, newSize * BitmapToBraille.CHAR_HEIGHT));
-                }
-            }
-
-            if (braille == null && _brailleCache is { })
-            {
-                _brailleCache [_currentFrame] = braille = GetBraille (_matchSizes? [_currentFrame]!);
-            }
-
-            string []? lines = braille?.Split ('\n');
-
-            for (var y = 0; y < lines!.Length; y++)
+            for (var y = 0; y < lines.Length; y++)
             {
                 string line = lines [y];
 
@@ -217,36 +202,41 @@ public class AnimationScenario : Scenario
             return true;
         }
 
-        internal void SetImage (Image<Rgba32> image)
+        internal void SetImage (string path)
         {
-            _frameCount = image.Frames.Count;
-
-            _fullResImages = new Image<Rgba32> [_frameCount];
-            _matchSizes = new Image<Rgba32> [_frameCount];
-            _brailleCache = new string [_frameCount];
-
-            for (var i = 0; i < _frameCount - 1; i++)
-            {
-                _fullResImages [i] = image.Frames.ExportFrame (0);
-            }
-
-            _fullResImages [_frameCount - 1] = image;
+            _codec?.Dispose ();
+            _codec = SKCodec.Create (path) ?? throw new InvalidDataException ("Could not open animation.");
+            _brailleCache = new string? [Math.Max (1, _codec.FrameCount)];
+            _currentFrame = 0;
 
             SetNeedsDraw ();
         }
 
-        private string GetBraille (Image<Rgba32> img)
+        private static string RenderFrame (SKCodec codec, int frameIndex, int size)
         {
-            var braille = new BitmapToBraille (img.Width, img.Height, (x, y) => IsLit (img, x, y));
+            SKImageInfo info = new (codec.Info.Width, codec.Info.Height, SKColorType.Rgba8888, SKAlphaType.Premul);
+            using SKBitmap frame = new (info);
+            // Let the codec reconstruct any prior frames required to composite this frame.
+            SKCodecOptions options = new (frameIndex) { PriorFrame = -1 };
+            SKCodecResult result = codec.GetPixels (info, frame.GetPixels (), frame.RowBytes, options);
+
+            if (result != SKCodecResult.Success)
+            {
+                throw new InvalidDataException ($"Could not decode animation frame {frameIndex}: {result}.");
+            }
+
+            SKSamplingOptions sampling = new (SKCubicResampler.CatmullRom);
+            using SKBitmap scaled = frame.Resize (new SKSizeI (size, size), sampling)
+                                    ?? throw new InvalidOperationException ("Could not resize animation frame.");
+            BitmapToBraille braille = new (scaled.Width, scaled.Height,
+                                          (x, y) =>
+                                          {
+                                              SKColor pixel = scaled.GetPixel (x, y);
+
+                                              return pixel.Alpha > 0 && pixel.Red + pixel.Green + pixel.Blue > 50;
+                                          });
 
             return braille.GenerateImage ();
-        }
-
-        private bool IsLit (Image<Rgba32> img, int x, int y)
-        {
-            Rgba32 rgb = img [x, y];
-
-            return rgb.R + rgb.G + rgb.B > 50;
         }
     }
 }
