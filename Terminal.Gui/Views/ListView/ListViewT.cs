@@ -103,7 +103,8 @@ public class ListView<T> : ListView, IValue<T>
                 return;
             }
 
-            base.SelectedItem = index;
+            int displayIndex = Source is IListViewSortable sortable ? sortable.GetDisplayIndex (index) : index;
+            base.SelectedItem = displayIndex < 0 ? null : displayIndex;
         }
     }
 
@@ -204,6 +205,11 @@ public class ListView<T> : ListView, IValue<T>
 
     private T? GetObjectAt (int? index)
     {
+        if (index is { } displayIndex && Source is IListViewSortable sortable)
+        {
+            index = sortable.GetSourceIndex (displayIndex);
+        }
+
         if (index is null || _typedSource is null || index < 0 || index >= _typedSource.Count)
         {
             return default (T?);
@@ -212,9 +218,19 @@ public class ListView<T> : ListView, IValue<T>
         return _typedSource [index.Value];
     }
 
+    private T? GetPreviousObjectAt (int? index)
+    {
+        if (IsRestoringSelection && index is { } displayIndex && Source is IListViewSortable sortable)
+        {
+            return sortable.GetPreviousItem (displayIndex) is T value ? value : default;
+        }
+
+        return GetObjectAt (index);
+    }
+
     private void TranslateValueChanging (object? sender, ValueChangingEventArgs<int?> intArgs)
     {
-        T? oldObj = GetObjectAt (intArgs.CurrentValue);
+        T? oldObj = GetPreviousObjectAt (intArgs.CurrentValue);
         T? newObj = GetObjectAt (intArgs.NewValue);
         ValueChangingEventArgs<T?> tArgs = new (oldObj, newObj);
 
@@ -235,7 +251,7 @@ public class ListView<T> : ListView, IValue<T>
 
     private void TranslateValueChanged (object? sender, ValueChangedEventArgs<int?> intArgs)
     {
-        T? oldObj = GetObjectAt (intArgs.OldValue);
+        T? oldObj = GetPreviousObjectAt (intArgs.OldValue);
         T? newObj = GetObjectAt (intArgs.NewValue);
         ValueChangedEventArgs<T?> tArgs = new (oldObj, newObj);
         OnValueChanged (tArgs);

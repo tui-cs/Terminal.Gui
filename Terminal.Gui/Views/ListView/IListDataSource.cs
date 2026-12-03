@@ -84,6 +84,7 @@ public interface IListDataSource : IDisposable
     /// <remarks>
     ///     Set to <see langword="true"/> to prevent <see cref="CollectionChanged"/> from being raised during bulk
     ///     operations. Set back to <see langword="false"/> to resume event notifications.
+    ///     The built-in source raises one reset notification if the collection changed while suspended.
     /// </remarks>
     bool SuspendCollectionChangedEvent { get; set; }
 
