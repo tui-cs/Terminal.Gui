@@ -33,17 +33,28 @@ public class ImagesScenarioFireTests
         {
             IApplication app = e.Value;
             DriverImpl driver = (DriverImpl)app.Driver!;
+            KittyGraphicsSupportResult kittySupport = new () { IsSupported = useKitty, Resolution = new Size (1, 1) };
+            SixelSupportResult sixelSupport = new () { IsSupported = !useKitty, SupportsTransparency = true, Resolution = new Size (2, 8) };
 
             app.AddTimeout (TimeSpan.FromMilliseconds (10), () =>
                             {
-                                if (useKitty)
-                                {
-                                    driver.SetKittyGraphicsSupport (new () { IsSupported = true, Resolution = new Size (1, 1) });
-                                }
-                                else
-                                {
-                                    driver.SetSixelSupport (new () { IsSupported = true, SupportsTransparency = true, Resolution = new Size (2, 8) });
-                                }
+                                // Startup probes can still publish results while the scenario is running.
+                                driver.KittyGraphicsSupportChanged += (_, args) =>
+                                                                      {
+                                                                          if (!ReferenceEquals (args.NewValue, kittySupport))
+                                                                          {
+                                                                              driver.SetKittyGraphicsSupport (kittySupport);
+                                                                          }
+                                                                      };
+                                driver.SixelSupportChanged += (_, args) =>
+                                                              {
+                                                                  if (!ReferenceEquals (args.NewValue, sixelSupport))
+                                                                  {
+                                                                      driver.SetSixelSupport (sixelSupport);
+                                                                  }
+                                                              };
+                                driver.SetKittyGraphicsSupport (kittySupport);
+                                driver.SetSixelSupport (sixelSupport);
 
                                 Button startFire = app.TopRunnableView!.SubViews.OfType<Button> ().Single (button => button.Text.Contains ("Fire"));
                                 startFire.InvokeCommand (Command.Accept);
