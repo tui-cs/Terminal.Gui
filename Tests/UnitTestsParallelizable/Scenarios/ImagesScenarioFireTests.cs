@@ -1,5 +1,6 @@
 // Codex - GPT-6
 
+using Moq;
 using UICatalog.Scenarios;
 
 namespace UICatalogTests.Scenarios;
@@ -15,47 +16,27 @@ public class ImagesScenarioFireTests
         RasterImageCommand? previousFrame = null;
         var framesDrawn = 0;
         var modalChecks = 0;
-        Application.InstanceInitialized += ConfigureScenario;
+        using AnsiOutput output = new (_ => true);
+        // Skip terminal capability queries at startup and supply fixed results for each case.
+        output.IsLegacyConsole = true;
+        ISizeMonitor sizeMonitor = Mock.Of<ISizeMonitor> (monitor => monitor.InitialSizeReceived == true);
+        using ApplicationImpl app = new (new AnsiComponentFactory (output: output, sizeMonitor: sizeMonitor));
+        app.Init ();
+        output.IsLegacyConsole = false;
+        DriverImpl driver = (DriverImpl)app.Driver!;
+        driver.SetKittyGraphicsSupport (new () { IsSupported = useKitty, Resolution = new Size (1, 1) });
+        driver.SetSixelSupport (new () { IsSupported = !useKitty, SupportsTransparency = true, Resolution = new Size (2, 8) });
 
-        try
-        {
-            scenario.Main ();
-        }
-        finally
-        {
-            Application.InstanceInitialized -= ConfigureScenario;
-        }
+        ConfigureScenario ();
+        scenario.Run (app);
 
         Assert.Equal (2, framesDrawn);
         Assert.Equal (2, modalChecks);
 
-        void ConfigureScenario (object? _, Terminal.Gui.App.EventArgs<IApplication> e)
+        void ConfigureScenario ()
         {
-            IApplication app = e.Value;
-            DriverImpl driver = (DriverImpl)app.Driver!;
-            KittyGraphicsSupportResult kittySupport = new () { IsSupported = useKitty, Resolution = new Size (1, 1) };
-            SixelSupportResult sixelSupport = new () { IsSupported = !useKitty, SupportsTransparency = true, Resolution = new Size (2, 8) };
-
             app.AddTimeout (TimeSpan.FromMilliseconds (10), () =>
                             {
-                                // Startup probes can still publish results while the scenario is running.
-                                driver.KittyGraphicsSupportChanged += (_, args) =>
-                                                                      {
-                                                                          if (!ReferenceEquals (args.NewValue, kittySupport))
-                                                                          {
-                                                                              driver.SetKittyGraphicsSupport (kittySupport);
-                                                                          }
-                                                                      };
-                                driver.SixelSupportChanged += (_, args) =>
-                                                              {
-                                                                  if (!ReferenceEquals (args.NewValue, sixelSupport))
-                                                                  {
-                                                                      driver.SetSixelSupport (sixelSupport);
-                                                                  }
-                                                              };
-                                driver.SetKittyGraphicsSupport (kittySupport);
-                                driver.SetSixelSupport (sixelSupport);
-
                                 Button startFire = app.TopRunnableView!.SubViews.OfType<Button> ().Single (button => button.Text.Contains ("Fire"));
                                 startFire.InvokeCommand (Command.Accept);
                                 Assert.Equal ("Stop _Fire", startFire.Text);

@@ -35,6 +35,7 @@
         <PackageReference Include="Terminal.Gui.Editor" />
     </ItemGroup>
     <ItemGroup>
+        <InternalsVisibleTo Include="UnitTests.Parallelizable" />
         <ProjectReference Include="..\..\Terminal.Gui.Interop.Spectre\Terminal.Gui.Interop.Spectre.csproj" />
         <ProjectReference Include="..\..\Terminal.Gui\Terminal.Gui.csproj" />
     </ItemGroup>

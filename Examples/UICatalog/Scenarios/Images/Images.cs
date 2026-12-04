@@ -49,6 +49,12 @@ public class Images : Scenario
     {
         using IApplication app = Application.Create ();
         app.Init ();
+
+        Run (app);
+    }
+
+    internal void Run (IApplication app)
+    {
         IDriver driver = app.Driver ?? throw new InvalidOperationException ("The application driver was not initialized.");
         _app = app;
 
