@@ -2148,6 +2148,46 @@ public class OutputBaseTests
         Assert.Contains (delete, result);
     }
 
+    // Codex - GPT-6
+    [Theory]
+    [InlineData (false)]
+    [InlineData (true)]
+    public void Dispose_DeletesKittyImageBeforeRestoringScreen (bool useSourceCrop)
+    {
+        StringBuilder terminalOutput = new ();
+        const string imageId = "image";
+        string delete = KittyGraphicsEncoder.EncodeDeletePlacements (KittyGraphicsEncoder.GetImageId (imageId));
+
+        using (AnsiOutput output = new (bytes =>
+                                       {
+                                           terminalOutput.Append (Encoding.UTF8.GetString (bytes));
+
+                                           return true;
+                                       }))
+        {
+            output.UseKittyGraphics = true;
+            IOutputBuffer buffer = output.GetLastBuffer ()!;
+            buffer.AddRasterImage (new RasterImageCommand
+            {
+                Id = imageId,
+                Pixels = CreateSolidImage (2, 2, new Color (255, 0, 0)),
+                DestinationCells = new Rectangle (0, 0, 1, 1),
+                SourceRect = useSourceCrop ? new Rectangle (0, 0, 2, 2) : null,
+                RenderAfterText = !useSourceCrop
+            });
+            output.Write (buffer);
+            Assert.Contains (useSourceCrop ? "a=t" : "a=T", terminalOutput.ToString ());
+
+            buffer.RemoveRasterImage (imageId);
+            terminalOutput.Clear ();
+        }
+
+        string cleanup = terminalOutput.ToString ();
+        int restoreIndex = cleanup.IndexOf (EscSeqUtils.CSI_RestoreCursorAndRestoreAltBufferWithBackscroll, StringComparison.Ordinal);
+        Assert.True (restoreIndex > 0);
+        Assert.Contains (delete, cleanup [..restoreIndex]);
+    }
+
     // Claude - Opus 4.8
     // The removal delete is Kitty-specific: with Sixel output no APC delete must be emitted.
     [Fact]

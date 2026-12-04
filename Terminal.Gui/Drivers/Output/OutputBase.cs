@@ -316,7 +316,32 @@ public abstract class OutputBase
     private void RecoverRasterState (IOutputBuffer buffer)
     {
         _kittyDeletesToRetry.UnionWith (_kittyImagesTouchedThisFrame);
+        QueueResidentKittyDeletes ();
 
+        foreach (RasterImageCommand command in buffer.GetRasterImages ())
+        {
+            command.IsDirty = true;
+            command.NeedsTransparentCellClear = true;
+        }
+
+        foreach (SixelToRender sixel in GetSixels ())
+        {
+            sixel.IsDirty = true;
+        }
+    }
+
+    // Shutdown has no next frame to flush deletes for removed or still-visible images.
+    private protected int [] TakeKittyImageIdsForCleanup ()
+    {
+        QueueResidentKittyDeletes ();
+        int [] imageIds = [.. _kittyDeletesToRetry];
+        _kittyDeletesToRetry.Clear ();
+
+        return imageIds;
+    }
+
+    private void QueueResidentKittyDeletes ()
+    {
         foreach (List<int> imageIds in _placedKittyImageIds.Values)
         {
             _kittyDeletesToRetry.UnionWith (imageIds);
@@ -329,17 +354,6 @@ public abstract class OutputBase
         _kittyTransmittedVersion.Clear ();
         _kittyPlacementIds.Clear ();
         _kittyCurrentImageId.Clear ();
-
-        foreach (RasterImageCommand command in buffer.GetRasterImages ())
-        {
-            command.IsDirty = true;
-            command.NeedsTransparentCellClear = true;
-        }
-
-        foreach (SixelToRender sixel in GetSixels ())
-        {
-            sixel.IsDirty = true;
-        }
     }
 
     private void WriteFrame (IOutputBuffer buffer, ref OutputDirtyState dirtyState)
