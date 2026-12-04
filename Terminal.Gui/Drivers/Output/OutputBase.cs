@@ -990,7 +990,7 @@ public abstract class OutputBase
         }
 
         StringBuilder ansiOutput = new ();
-        IReadOnlyList<Rectangle> rasterCellRectangles = GetRasterCellRectangles (buffer, excludeSixelOverlays: !UseKittyGraphics);
+        IReadOnlyList<Rectangle> rasterCellRectangles = GetRasterCellRectangles (buffer, excludeSixelOverlays: !UseKittyGraphics, isSnapshot: true);
         bool wroteRasterImages = AppendRasterImageAnsi (buffer, ansiOutput, renderAfterText: false);
 
         if (wroteRasterImages)
@@ -1143,15 +1143,17 @@ public abstract class OutputBase
         Write (output);
     }
 
-    private static IReadOnlyList<Rectangle> GetRasterCellRectangles (IOutputBuffer buffer, bool excludeSixelOverlays = false)
+    private static IReadOnlyList<Rectangle> GetRasterCellRectangles (IOutputBuffer buffer,
+                                                                    bool excludeSixelOverlays = false,
+                                                                    bool isSnapshot = false)
     {
         List<Rectangle> rectangles = [];
         Rectangle screen = new (0, 0, buffer.Cols, buffer.Rows);
 
         foreach (RasterImageCommand command in buffer.GetRasterImages ())
         {
-            // Transparent Sixel overlays need blank cells emitted first to erase old text and pixels.
-            if (excludeSixelOverlays && command.RenderAfterText)
+            // Emit blanks under an overlay only when it will repaint over them in this pass.
+            if (excludeSixelOverlays && command.RenderAfterText && (isSnapshot || command.IsDirty || command.AlwaysRender))
             {
                 continue;
             }

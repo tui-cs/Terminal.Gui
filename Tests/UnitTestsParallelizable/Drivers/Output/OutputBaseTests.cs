@@ -1553,6 +1553,49 @@ public class OutputBaseTests
         Assert.Contains (" ", rendered [..imageIndex]);
     }
 
+    // Codex - GPT-6
+    [Fact]
+    public void Write_CleanSixelOverlay_SuppressesReplacementBlankWithoutRepainting ()
+    {
+        using AnsiOutput output = new ();
+        output.UseKittyGraphics = false;
+        IOutputBuffer buffer = output.GetLastBuffer ()!;
+        buffer.SetSize (2, 1);
+        const string encodedSixel = "\u001bPIMG\u001b\\";
+
+        buffer.Move (0, 0);
+        buffer.AddStr ("X");
+
+        RasterImageCommand overlay = new ()
+        {
+            Id = "image",
+            Pixels = CreateSolidImage (1, 1, new Color (255, 0, 0)),
+            EncodedSixel = encodedSixel,
+            DestinationCells = new Rectangle (0, 0, 1, 1),
+            RenderAfterText = true
+        };
+        buffer.AddRasterImage (overlay);
+        output.Write (buffer);
+        Assert.Contains (encodedSixel, output.GetLastOutput ());
+        Assert.False (overlay.IsDirty);
+
+        buffer.Move (0, 0);
+        buffer.CurrentAttribute = new (Color.None, Color.None);
+        buffer.AddStr (" Y");
+        output.Write (buffer);
+
+        string rendered = output.GetLastOutput ();
+        Assert.Contains ("Y", rendered);
+        Assert.DoesNotContain (" ", rendered);
+        Assert.DoesNotContain (encodedSixel, rendered);
+        Assert.False (overlay.IsDirty);
+
+        string snapshot = output.ToAnsi (buffer);
+        int imageIndex = snapshot.IndexOf (encodedSixel, StringComparison.Ordinal);
+        Assert.True (imageIndex > 0);
+        Assert.Contains (" Y", snapshot [..imageIndex]);
+    }
+
     [Fact]
     public void Write_SixelRasterImage_ClearsPartiallyCoveredRightCellBeforeRepaint ()
     {
