@@ -1,3 +1,5 @@
+// Codex - GPT-6
+
 using UICatalog.Scenarios;
 
 namespace UICatalogTests.Scenarios;
@@ -34,7 +36,7 @@ public class ImagesScenarioFireTests
                             {
                                 if (useKitty)
                                 {
-                                    driver.SetKittyGraphicsSupport (new () { IsSupported = true });
+                                    driver.SetKittyGraphicsSupport (new () { IsSupported = true, Resolution = new Size (1, 1) });
                                 }
                                 else
                                 {
@@ -43,6 +45,20 @@ public class ImagesScenarioFireTests
 
                                 Button startFire = app.TopRunnableView!.SubViews.OfType<Button> ().Single (button => button.Text.Contains ("Fire"));
                                 startFire.InvokeCommand (Command.Accept);
+
+                                // Allow several fire timer ticks even if drawing a frame takes a long time in CI.
+                                int remainingChecks = 10;
+                                app.AddTimeout (TimeSpan.FromMilliseconds (30), () =>
+                                                {
+                                                    if (--remainingChecks > 0)
+                                                    {
+                                                        return true;
+                                                    }
+
+                                                    app.RequestStop ();
+
+                                                    return false;
+                                                });
 
                                 return false;
                             });
@@ -65,13 +81,6 @@ public class ImagesScenarioFireTests
                                                  app.RequestStop ();
                                              }
                                          };
-
-            app.AddTimeout (TimeSpan.FromSeconds (3), () =>
-                            {
-                                app.RequestStop ();
-
-                                return false;
-                            });
         }
     }
 }
