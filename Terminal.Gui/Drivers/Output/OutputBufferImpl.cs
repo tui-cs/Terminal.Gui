@@ -318,15 +318,26 @@ public class OutputBufferImpl : IOutputBuffer
             if (index >= 0)
             {
                 MarkRasterImageCellsDirty (_rasterImages [index]);
+            }
+
+            if (command.RenderAfterText)
+            {
+                // Repaint the current text and background before drawing the overlay.
+                MarkRasterImageCellsDirty (command);
+            }
+            else
+            {
                 MarkRasterImageCellsClean (command);
                 command.NeedsTransparentCellClear = ClearCellsUnderRasterImage (command);
+            }
+
+            if (index >= 0)
+            {
                 _rasterImages [index] = command;
 
                 return;
             }
 
-            MarkRasterImageCellsClean (command);
-            command.NeedsTransparentCellClear = ClearCellsUnderRasterImage (command);
             _rasterImages.Add (command);
         }
     }

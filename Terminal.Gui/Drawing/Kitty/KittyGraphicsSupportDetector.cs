@@ -9,7 +9,7 @@ namespace Terminal.Gui.Drawing;
 ///         Detection checks the following environment variables in order:
 ///         <list type="number">
 ///             <item><c>KITTY_WINDOW_ID</c> — set by the Kitty terminal emulator.</item>
-///             <item><c>TERM_PROGRAM</c> equal to <c>kitty</c> or <c>ghostty</c>.</item>
+///             <item><c>TERM_PROGRAM</c> equal to <c>kitty</c>, <c>ghostty</c>, or <c>rio</c>.</item>
 ///         </list>
 ///     </para>
 ///     <para>
@@ -76,7 +76,8 @@ public class KittyGraphicsSupportDetector
         string? termProgram = Environment.GetEnvironmentVariable ("TERM_PROGRAM");
 
         return string.Equals (termProgram, "kitty", StringComparison.OrdinalIgnoreCase)
-               || string.Equals (termProgram, "ghostty", StringComparison.OrdinalIgnoreCase);
+               || string.Equals (termProgram, "ghostty", StringComparison.OrdinalIgnoreCase)
+               || string.Equals (termProgram, "rio", StringComparison.OrdinalIgnoreCase);
     }
 
     private void TryComputeResolution (KittyGraphicsSupportResult result, Action<KittyGraphicsSupportResult> resultCallback)

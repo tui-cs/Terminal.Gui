@@ -96,13 +96,17 @@ public class KittyGraphicsSupportDetectorTests
         }
     }
 
-    [Fact]
-    public void Detect_WhenTermProgramIsGhostty_CaseInsensitive ()
+    // Codex - GPT-6
+    [Theory]
+    [InlineData ("Ghostty")]
+    [InlineData ("rio")]
+    [InlineData ("Rio")]
+    public void Detect_WhenTermProgramIsSupported_IgnoresCase (string termProgram)
     {
         string? previous = Environment.GetEnvironmentVariable ("KITTY_WINDOW_ID");
         Environment.SetEnvironmentVariable ("KITTY_WINDOW_ID", null);
         string? previousTermProgram = Environment.GetEnvironmentVariable ("TERM_PROGRAM");
-        Environment.SetEnvironmentVariable ("TERM_PROGRAM", "Ghostty");
+        Environment.SetEnvironmentVariable ("TERM_PROGRAM", termProgram);
 
         try
         {

@@ -59,6 +59,14 @@ public class SixelEncoder
     /// <returns></returns>
     public string EncodeSixel (Color [,] pixels)
     {
+        Quantizer.BuildPalette (pixels);
+
+        return EncodeWithPreparedPalette (pixels);
+    }
+
+    // ImageView keeps the full image's palette so clipped fragments can reuse its color mapping.
+    internal string EncodeWithPreparedPalette (Color [,] pixels)
+    {
         const string START = "\u001bP"; // Start sixel sequence
 
         string defaultRatios = AnyHasAlphaOfZero (pixels) ? "0;1;0" : "0;0;0"; // Defaults for aspect ratio and grid size
@@ -67,13 +75,13 @@ public class SixelEncoder
 
         string fillArea = GetFillArea (pixels);
 
-        string pallette = GetColorPalette (pixels);
+        string palette = GetColorPalette ();
 
         string pixelData = WriteSixel (pixels);
 
         const string terminator = "\u001b\\"; // End sixel sequence
 
-        return START + defaultRatios + COMPLETE_START_SEQUENCE + NO_SCALING + fillArea + pallette + pixelData + terminator;
+        return START + defaultRatios + COMPLETE_START_SEQUENCE + NO_SCALING + fillArea + palette + pixelData + terminator;
     }
 
     private string WriteSixel (Color [,] pixels)
@@ -222,10 +230,8 @@ public class SixelEncoder
         return c.ToString ();
     }
 
-    private string GetColorPalette (Color [,] pixels)
+    private string GetColorPalette ()
     {
-        Quantizer.BuildPalette (pixels);
-
         var paletteSb = new StringBuilder ();
 
         for (var i = 0; i < Quantizer.Palette.Count; i++)
@@ -272,7 +278,7 @@ public class SixelEncoder
         return false; // No pixel with A of 0 was found
     }
 
-    private int GetPixelsHeight (Color [,] pixels)
+    internal int GetPixelsHeight (Color [,] pixels)
     {
         int height = pixels.GetLength (1);
 

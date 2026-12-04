@@ -3,6 +3,8 @@ namespace Terminal.Gui.Views;
 public partial class ImageView
 {
     private string? _encodedSixel;
+    private int? _encodedSixelHeight;
+    private SixelEncoder? _preparedSixelEncoder;
     private string? _encodedKitty;
     private Color [,]? _scaledImage;
     private Size? _scaledImageCellSize;
@@ -22,6 +24,8 @@ public partial class ImageView
             _scaledImage = null;
             _scaledImageCellSize = null;
             _encodedSixel = null;
+            _encodedSixelHeight = null;
+            _preparedSixelEncoder = null;
             _encodedKitty = null;
             _attributeCache.Clear ();
         }
@@ -176,6 +180,8 @@ public partial class ImageView
         _scaledImage = result.ScaledImage;
         _scaledImageCellSize = result.CellSize;
         _encodedSixel = result.EncodedSixel;
+        _encodedSixelHeight = result.EncodedSixelHeight;
+        _preparedSixelEncoder = result.PreparedSixelEncoder;
         _encodedKitty = result.EncodedKitty;
         _scaledImageRenderKey = result.Key;
         _attributeCache.Clear ();
@@ -198,7 +204,7 @@ public partial class ImageView
 
         if (!request.Key.UseRasterGraphics)
         {
-            return new RenderResult (request.Key, scaledImage, cellSize, encodedSixel, encodedKitty);
+            return new RenderResult (request.Key, scaledImage, cellSize, null, null, null);
         }
 
         if (request.Key.UseKitty)
@@ -210,7 +216,7 @@ public partial class ImageView
             encodedSixel = request.Encoder?.EncodeSixel (scaledImage);
         }
 
-        return new RenderResult (request.Key, scaledImage, cellSize, encodedSixel, encodedKitty);
+        return new RenderResult (request.Key, scaledImage, cellSize, encodedSixel, encodedKitty, request.Encoder, request.Encoder?.GetPixelsHeight (scaledImage));
     }
 
     private static SixelEncoder CreateBackgroundEncoder (SixelEncoder encoder) =>
@@ -403,5 +409,11 @@ public partial class ImageView
         public int KittyImageId { get; } = kittyImageId;
     }
 
-    private readonly record struct RenderResult (RenderKey Key, Color [,] ScaledImage, Size CellSize, string? EncodedSixel, string? EncodedKitty);
+    private readonly record struct RenderResult (RenderKey Key,
+                                                 Color [,] ScaledImage,
+                                                 Size CellSize,
+                                                 string? EncodedSixel,
+                                                 string? EncodedKitty,
+                                                 SixelEncoder? PreparedSixelEncoder,
+                                                 int? EncodedSixelHeight = null);
 }

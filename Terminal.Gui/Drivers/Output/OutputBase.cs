@@ -179,6 +179,10 @@ public abstract class OutputBase
         OutputDirtyState dirtyState = new (buffer, ref _dirtyChanges);
         _clearLastOutputPending = true;
         _kittyImagesTouchedThisFrame.Clear ();
+        bool synchronizeSixelOverlay = this is AnsiOutput { AppModel: AppModel.FullScreen }
+                                      && !IsLegacyConsole
+                                      && !UseKittyGraphics
+                                      && buffer.GetRasterImages ().Any (image => image.RenderAfterText && (image.IsDirty || image.AlwaysRender));
 
         try
         {
@@ -186,7 +190,28 @@ public abstract class OutputBase
             {
                 // A short native write can leave a control string open and terminal state uncertain.
                 WriteEncodedString ("\u001b\\" + EscSeqUtils.OSC_EndHyperlink () + EscSeqUtils.CSI_ResetAttributes);
+
+                if (_recoverSynchronizedOutput)
+                {
+                    WriteEncodedString (EscSeqUtils.CSI + "?2026l");
+                }
+
                 _redrawTextStyle = TextStyle.None;
+            }
+
+            if (synchronizeSixelOverlay)
+            {
+                _recoverSynchronizedOutput = true;
+                WriteEncodedString (EscSeqUtils.CSI + "?2026h");
+            }
+
+            if (!IsLegacyConsole)
+            {
+                if (!UseKittyGraphics)
+                {
+                    // Kitty placements survive text and Sixel writes, even when the same command IDs are reused.
+                    QueueResidentKittyDeletes ();
+                }
 
                 foreach (int imageId in _kittyDeletesToRetry)
                 {
@@ -195,9 +220,16 @@ public abstract class OutputBase
             }
 
             WriteFrame (buffer, ref dirtyState);
+
+            if (synchronizeSixelOverlay)
+            {
+                WriteEncodedString (EscSeqUtils.CSI + "?2026l");
+            }
+
             FlushFrame ();
             _inlineSixelPlacements.ExceptWith (clearedInlineSixels);
             _recoverOutputState = false;
+            _recoverSynchronizedOutput = false;
             _kittyDeletesToRetry.Clear ();
         }
         catch
@@ -212,6 +244,7 @@ public abstract class OutputBase
     internal virtual void FlushFrame () { }
 
     private bool _recoverOutputState;
+    private bool _recoverSynchronizedOutput;
     internal bool HasPendingOutputRecovery => _recoverOutputState;
     private int []? _dirtyChanges;
     private readonly HashSet<int> _kittyImagesTouchedThisFrame = [];
@@ -292,7 +325,32 @@ public abstract class OutputBase
     private void RecoverRasterState (IOutputBuffer buffer)
     {
         _kittyDeletesToRetry.UnionWith (_kittyImagesTouchedThisFrame);
+        QueueResidentKittyDeletes ();
 
+        foreach (RasterImageCommand command in buffer.GetRasterImages ())
+        {
+            command.IsDirty = true;
+            command.NeedsTransparentCellClear = true;
+        }
+
+        foreach (SixelToRender sixel in GetSixels ())
+        {
+            sixel.IsDirty = true;
+        }
+    }
+
+    // Shutdown has no next frame to flush deletes for removed or still-visible images.
+    private protected int [] TakeKittyImageIdsForCleanup ()
+    {
+        QueueResidentKittyDeletes ();
+        int [] imageIds = [.. _kittyDeletesToRetry];
+        _kittyDeletesToRetry.Clear ();
+
+        return imageIds;
+    }
+
+    private void QueueResidentKittyDeletes ()
+    {
         foreach (List<int> imageIds in _placedKittyImageIds.Values)
         {
             _kittyDeletesToRetry.UnionWith (imageIds);
@@ -305,17 +363,6 @@ public abstract class OutputBase
         _kittyTransmittedVersion.Clear ();
         _kittyPlacementIds.Clear ();
         _kittyCurrentImageId.Clear ();
-
-        foreach (RasterImageCommand command in buffer.GetRasterImages ())
-        {
-            command.IsDirty = true;
-            command.NeedsTransparentCellClear = true;
-        }
-
-        foreach (SixelToRender sixel in GetSixels ())
-        {
-            sixel.IsDirty = true;
-        }
     }
 
     private void WriteFrame (IOutputBuffer buffer, ref OutputDirtyState dirtyState)
@@ -330,7 +377,7 @@ public abstract class OutputBase
         int lastCol = -1;
 
         InvalidateRowsWithUrlsIfStale (buffer, rows, cols);
-        IReadOnlyList<Rectangle> rasterCellRectangles = GetRasterCellRectangles (buffer);
+        IReadOnlyList<Rectangle> rasterCellRectangles = GetRasterCellRectangles (buffer, excludeSixelOverlays: !UseKittyGraphics);
 
         // Erase Kitty placements for images that were present last frame but are gone now. Kitty
         // placements persist until explicitly deleted, so removed images would otherwise linger.
@@ -966,7 +1013,7 @@ public abstract class OutputBase
         }
 
         StringBuilder ansiOutput = new ();
-        IReadOnlyList<Rectangle> rasterCellRectangles = GetRasterCellRectangles (buffer);
+        IReadOnlyList<Rectangle> rasterCellRectangles = GetRasterCellRectangles (buffer, excludeSixelOverlays: !UseKittyGraphics, isSnapshot: true);
         bool wroteRasterImages = AppendRasterImageAnsi (buffer, ansiOutput, renderAfterText: false);
 
         if (wroteRasterImages)
@@ -1119,13 +1166,21 @@ public abstract class OutputBase
         Write (output);
     }
 
-    private static IReadOnlyList<Rectangle> GetRasterCellRectangles (IOutputBuffer buffer)
+    private static IReadOnlyList<Rectangle> GetRasterCellRectangles (IOutputBuffer buffer,
+                                                                    bool excludeSixelOverlays = false,
+                                                                    bool isSnapshot = false)
     {
         List<Rectangle> rectangles = [];
         Rectangle screen = new (0, 0, buffer.Cols, buffer.Rows);
 
         foreach (RasterImageCommand command in buffer.GetRasterImages ())
         {
+            // Emit blanks under an overlay only when it will repaint over them in this pass.
+            if (excludeSixelOverlays && command.RenderAfterText && (isSnapshot || command.IsDirty || command.AlwaysRender))
+            {
+                continue;
+            }
+
             foreach (Rectangle visibleCells in GetVisibleRasterCellRectangles (command))
             {
                 Rectangle visible = Rectangle.Intersect (visibleCells, screen);
@@ -1304,9 +1359,19 @@ public abstract class OutputBase
 
             foreach (Rectangle visibleCells in visibleRects)
             {
-                if (!TryCropRasterImagePixels (command.Pixels!, command.DestinationCells, visibleCells, out Color [,] pixels))
+                Size? sixelCellPixels = UseKittyGraphics ? null : command.SixelCellPixelSize;
+
+                if (!TryCropRasterImagePixels (command.Pixels!, command.DestinationCells, visibleCells, sixelCellPixels, out Color [,] pixels))
                 {
                     continue;
+                }
+
+                if (sixelCellPixels is { Width: > 0, Height: > 0 } cellPixels)
+                {
+                    int? cachedHeight = visibleCells == command.DestinationCells && command.EncodedSixel is not null ? command.EncodedSixelHeight : null;
+                    SixelEncoder? encoder = command.PreparedSixelEncoder ?? command.Encoder;
+                    int encodedHeight = cachedHeight ?? encoder?.GetPixelsHeight (pixels) ?? pixels.GetLength (1);
+                    ClearPartialSixelCells (buffer, visibleCells, pixels.GetLength (0), encodedHeight, cellPixels);
                 }
 
                 int imageId = trackKitty ? GetKittyImageId (command.Id!, rectIndex) : 0;
@@ -1337,6 +1402,33 @@ public abstract class OutputBase
             }
 
             command.IsDirty = false;
+        }
+    }
+
+    // Text output skips raster-owned blanks. Clear the cells that the new Sixel leaves
+    // partially uncovered before sending it so the previous frame cannot show through.
+    private void ClearPartialSixelCells (IOutputBuffer buffer, Rectangle placement, int encodedWidth, int encodedHeight, Size cellPixels)
+    {
+        int rightEdge = placement.Left + encodedWidth / cellPixels.Width;
+        int bottomEdge = placement.Top + encodedHeight / cellPixels.Height;
+        Rectangle visible = Rectangle.Intersect (placement, new Rectangle (0, 0, buffer.Cols, buffer.Rows));
+
+        if (buffer.Contents is not { } contents || visible.Width <= 0 || visible.Height <= 0)
+        {
+            return;
+        }
+
+        for (int row = visible.Top; row < visible.Bottom; row++)
+        {
+            int start = row < bottomEdge ? Math.Max (visible.Left, rightEdge) : visible.Left;
+
+            for (int col = start; col < visible.Right; col++)
+            {
+                if (IsRasterOwnedBlankCell (contents [row, col]) && SetCursorPositionImpl (col, row))
+                {
+                    WriteTransparentBlankCell ();
+                }
+            }
         }
     }
 
@@ -1504,7 +1596,9 @@ public abstract class OutputBase
 
             foreach (Rectangle visibleCells in GetVisibleRasterCellRectangles (command))
             {
-                if (!TryCropRasterImagePixels (sourcePixels, command.DestinationCells, visibleCells, out Color [,] pixels))
+                Size? sixelCellPixels = UseKittyGraphics ? null : command.SixelCellPixelSize;
+
+                if (!TryCropRasterImagePixels (sourcePixels, command.DestinationCells, visibleCells, sixelCellPixels, out Color [,] pixels))
                 {
                     continue;
                 }
@@ -1553,6 +1647,11 @@ public abstract class OutputBase
             return encodedSixel;
         }
 
+        if (command.PreparedSixelEncoder is { } preparedEncoder)
+        {
+            return preparedEncoder.EncodeWithPreparedPalette (pixels);
+        }
+
         SixelEncoder encoder = command.Encoder ?? new ();
 
         return encoder.EncodeSixel (pixels);
@@ -1588,6 +1687,7 @@ public abstract class OutputBase
     private static bool TryCropRasterImagePixels (Color [,] source,
                                                  Rectangle destinationCells,
                                                  Rectangle visibleCells,
+                                                 Size? sixelCellPixels,
                                                  out Color [,] pixels)
     {
         pixels = source;
@@ -1605,15 +1705,10 @@ public abstract class OutputBase
             return false;
         }
 
-        int xStart = ScaleCellOffsetToPixels (visibleCells.X - destinationCells.X, destinationCells.Width, sourceWidth);
-        int xEnd = ScaleCellOffsetToPixels (visibleCells.Right - destinationCells.X, destinationCells.Width, sourceWidth);
-        int yStart = ScaleCellOffsetToPixels (visibleCells.Y - destinationCells.Y, destinationCells.Height, sourceHeight);
-        int yEnd = ScaleCellOffsetToPixels (visibleCells.Bottom - destinationCells.Y, destinationCells.Height, sourceHeight);
-
-        xStart = Math.Clamp (xStart, 0, sourceWidth);
-        xEnd = Math.Clamp (xEnd, xStart, sourceWidth);
-        yStart = Math.Clamp (yStart, 0, sourceHeight);
-        yEnd = Math.Clamp (yEnd, yStart, sourceHeight);
+        int xStart = ScaleCellOffsetToPixels (visibleCells.X - destinationCells.X, destinationCells.Width, sourceWidth, sixelCellPixels?.Width);
+        int xEnd = ScaleCellOffsetToPixels (visibleCells.Right - destinationCells.X, destinationCells.Width, sourceWidth, sixelCellPixels?.Width);
+        int yStart = ScaleCellOffsetToPixels (visibleCells.Y - destinationCells.Y, destinationCells.Height, sourceHeight, sixelCellPixels?.Height);
+        int yEnd = ScaleCellOffsetToPixels (visibleCells.Bottom - destinationCells.Y, destinationCells.Height, sourceHeight, sixelCellPixels?.Height);
 
         int width = xEnd - xStart;
         int height = yEnd - yStart;
@@ -1643,8 +1738,12 @@ public abstract class OutputBase
         return true;
     }
 
-    private static int ScaleCellOffsetToPixels (int cellOffset, int cellCount, int pixelCount) =>
-        (int)((long)cellOffset * pixelCount / cellCount);
+    private static int ScaleCellOffsetToPixels (int cellOffset, int cellCount, int pixelCount, int? cellPixels)
+    {
+        long offset = cellPixels is > 0 ? (long)cellOffset * cellPixels.Value : (long)cellOffset * pixelCount / cellCount;
+
+        return (int)Math.Clamp (offset, 0, pixelCount);
+    }
 
     /// <summary>
     ///     Writes buffered output to console, then clears the buffer and advances

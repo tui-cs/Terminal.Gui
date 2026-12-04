@@ -24,6 +24,8 @@ public class RasterImageCommand
     /// </remarks>
     public string? EncodedSixel { get; set; }
 
+    internal int? EncodedSixelHeight { get; set; }
+
     /// <summary>
     ///     Gets or sets pre-encoded Kitty graphics protocol data for <see cref="Pixels"/>.
     /// </summary>
@@ -67,6 +69,12 @@ public class RasterImageCommand
     ///     Gets or sets the sixel encoder to use. A default encoder is used when this is <see langword="null"/>.
     /// </summary>
     public SixelEncoder? Encoder { get; set; }
+
+    // The encoder that produced EncodedSixel, with the palette and color lookup for these pixels.
+    internal SixelEncoder? PreparedSixelEncoder { get; set; }
+
+    // Sixel pixels can end inside a cell. The output needs the cell size to clear that edge.
+    internal Size? SixelCellPixelSize { get; set; }
 
     /// <summary>
     ///     Gets or sets whether the image needs to be emitted during the next driver write.

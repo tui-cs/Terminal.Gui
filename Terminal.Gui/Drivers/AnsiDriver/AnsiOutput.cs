@@ -626,12 +626,18 @@ public partial class AnsiOutput : OutputBase, IOutput, IInlineOutput
 
         try
         {
-            if (!IsInlinePlacementKnown)
+            if (!IsInlinePlacementKnown || HasPendingOutputRecovery)
             {
                 // A failed insertion may have left an OSC/DCS string open. Close it before
                 // restoring modes so cleanup sequences cannot become part of its payload.
                 Restore ("\u001b\\" + EscSeqUtils.OSC_EndHyperlink ());
             }
+
+            foreach (int imageId in TakeKittyImageIdsForCleanup ())
+            {
+                Restore (KittyGraphicsEncoder.EncodeDeletePlacements (imageId));
+            }
+
             Restore (EscSeqUtils.CSI_DisableBracketedPaste);
             Restore (EscSeqUtils.CSI_DisableMouseEvents);
             Restore (EscSeqUtils.CSI_ResetAttributes);

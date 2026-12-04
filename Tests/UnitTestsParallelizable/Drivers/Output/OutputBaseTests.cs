@@ -1241,6 +1241,38 @@ public class OutputBaseTests
         Assert.DoesNotContain ("\"1;1;2;2", ansi);
     }
 
+    [Fact]
+    public void ToAnsi_ClippedSixelRasterImage_ReusesFullImagePalette ()
+    {
+        using AnsiOutput output = new ();
+        output.UseKittyGraphics = false;
+        IOutputBuffer buffer = output.GetLastBuffer ()!;
+        buffer.SetSize (3, 1);
+        buffer.Clip = new Region (new Rectangle (2, 0, 1, 1));
+
+        Color red = new (255, 0, 0);
+        Color blue = new (0, 0, 255);
+        Color [,] pixels = { { red }, { red }, { blue } };
+        SixelEncoder encoder = new ();
+        encoder.Quantizer.MaxColors = 1;
+        string fullImage = encoder.EncodeSixel (pixels);
+
+        buffer.AddRasterImage (new RasterImageCommand
+        {
+            Id = "image",
+            Pixels = pixels,
+            EncodedSixel = fullImage,
+            PreparedSixelEncoder = encoder,
+            DestinationCells = new Rectangle (0, 0, 3, 1),
+            SixelCellPixelSize = new Size (1, 1)
+        });
+
+        string ansi = output.ToAnsi (buffer);
+
+        Assert.Contains ("\"1;1;1;1#0;2;100;0;0", ansi);
+        Assert.DoesNotContain (fullImage, ansi);
+    }
+
     // Copilot - GPT-5.5
     [Theory]
     [InlineData (null)]
@@ -1454,9 +1486,10 @@ public class OutputBaseTests
     }
 
     [Fact]
-    public void Write_RasterImage_RenderAfterText_RendersAfterDirtyCells ()
+    public void Write_SixelOverlay_SynchronizesTextAndRaster ()
     {
-        AnsiOutput output = new ();
+        using AnsiOutput output = new ();
+        output.UseKittyGraphics = false;
         IOutputBuffer buffer = output.GetLastBuffer ()!;
         buffer.SetSize (2, 2);
         buffer.Clip = new Region (new Rectangle (0, 0, 2, 2));
@@ -1478,7 +1511,11 @@ public class OutputBaseTests
 
         int textIndex = rendered.IndexOf ("\u03a9", StringComparison.Ordinal);
         int imageIndex = rendered.IndexOf ("\u001bP", StringComparison.Ordinal);
-        Assert.InRange (textIndex, 0, imageIndex - 1);
+        int beginIndex = rendered.IndexOf ("\u001b[?2026h", StringComparison.Ordinal);
+        int endIndex = rendered.IndexOf ("\u001b[?2026l", StringComparison.Ordinal);
+        Assert.InRange (beginIndex, 0, textIndex - 1);
+        Assert.InRange (textIndex, beginIndex + 1, imageIndex - 1);
+        Assert.InRange (imageIndex, textIndex + 1, endIndex - 1);
     }
 
     [Fact]
@@ -1510,32 +1547,176 @@ public class OutputBaseTests
     }
 
     [Fact]
-    public void Write_SixelRasterImage_RenderAfterText_SkipsDirtyBlankCellsBeforeRaster ()
+    public void Write_SixelOverlay_PreservesTextAndFlushesItsReplacementBlank ()
     {
-        AnsiOutput output = new () { UseKittyGraphics = false };
+        using AnsiOutput output = new ();
+        output.UseKittyGraphics = false;
         IOutputBuffer buffer = output.GetLastBuffer ()!;
         buffer.SetSize (1, 1);
 
         const string encodedSixel = "\u001bPIMG\u001b\\";
 
-        buffer.AddRasterImage (new RasterImageCommand
+        buffer.Move (0, 0);
+        buffer.AddStr ("X");
+
+        RasterImageCommand overlay = new ()
         {
             Id = "image",
             Pixels = CreateSolidImage (1, 1, new Color (255, 0, 0)),
             EncodedSixel = encodedSixel,
             DestinationCells = new Rectangle (0, 0, 1, 1),
             RenderAfterText = true
-        });
+        };
+        buffer.AddRasterImage (overlay);
+        output.Write (buffer);
+        Assert.Contains ("X", output.GetLastOutput ());
 
         buffer.Move (0, 0);
+        buffer.CurrentAttribute = new (Color.None, Color.None);
         buffer.AddStr (" ");
+        overlay.IsDirty = true;
+        buffer.AddRasterImage (overlay);
 
         output.Write (buffer);
         string rendered = output.GetLastOutput ();
 
         int imageIndex = rendered.IndexOf (encodedSixel, StringComparison.Ordinal);
         Assert.True (imageIndex >= 0);
-        Assert.DoesNotContain (" ", rendered [..imageIndex]);
+        Assert.Contains (" ", rendered [..imageIndex]);
+    }
+
+    // Codex - GPT-6
+    [Fact]
+    public void Write_CleanSixelOverlay_SuppressesReplacementBlankWithoutRepainting ()
+    {
+        using AnsiOutput output = new ();
+        output.UseKittyGraphics = false;
+        IOutputBuffer buffer = output.GetLastBuffer ()!;
+        buffer.SetSize (2, 1);
+        const string encodedSixel = "\u001bPIMG\u001b\\";
+
+        buffer.Move (0, 0);
+        buffer.AddStr ("X");
+
+        RasterImageCommand overlay = new ()
+        {
+            Id = "image",
+            Pixels = CreateSolidImage (1, 1, new Color (255, 0, 0)),
+            EncodedSixel = encodedSixel,
+            DestinationCells = new Rectangle (0, 0, 1, 1),
+            RenderAfterText = true
+        };
+        buffer.AddRasterImage (overlay);
+        output.Write (buffer);
+        Assert.Contains (encodedSixel, output.GetLastOutput ());
+        Assert.False (overlay.IsDirty);
+
+        buffer.Move (0, 0);
+        buffer.CurrentAttribute = new (Color.None, Color.None);
+        buffer.AddStr (" Y");
+        output.Write (buffer);
+
+        string rendered = output.GetLastOutput ();
+        Assert.Contains ("Y", rendered);
+        Assert.DoesNotContain (" ", rendered);
+        Assert.DoesNotContain (encodedSixel, rendered);
+        Assert.False (overlay.IsDirty);
+
+        string snapshot = output.ToAnsi (buffer);
+        int imageIndex = snapshot.IndexOf (encodedSixel, StringComparison.Ordinal);
+        Assert.True (imageIndex > 0);
+        Assert.Contains (" Y", snapshot [..imageIndex]);
+    }
+
+    [Fact]
+    public void Write_SixelRasterImage_ClearsPartiallyCoveredRightCellBeforeRepaint ()
+    {
+        StringBuilder terminalOutput = new ();
+        using AnsiOutput output = new (bytes =>
+                                       {
+                                           terminalOutput.Append (Encoding.UTF8.GetString (bytes));
+
+                                           return true;
+                                       });
+        output.UseKittyGraphics = false;
+        IOutputBuffer buffer = output.GetLastBuffer ()!;
+        buffer.SetSize (2, 1);
+
+        RasterImageCommand command = new ()
+        {
+            Id = "image",
+            Pixels = CreateSolidImage (20, 10, new Color (255, 0, 0)),
+            EncodedSixel = "\u001bPOLD\u001b\\",
+            DestinationCells = new Rectangle (0, 0, 2, 1),
+            SixelCellPixelSize = new Size (10, 10)
+        };
+        buffer.AddRasterImage (command);
+        output.Write (buffer);
+        Assert.DoesNotContain ("\u001b[39m\u001b[49m ", terminalOutput.ToString ());
+
+        terminalOutput.Clear ();
+        command.Pixels = CreateSolidImage (17, 10, new Color (0, 255, 0));
+        command.EncodedSixel = "\u001bPNEW\u001b\\";
+        command.IsDirty = true;
+        output.Write (buffer);
+
+        string rendered = terminalOutput.ToString ();
+        int clearIndex = rendered.IndexOf ("\u001b[1;2H\u001b[39m\u001b[49m ", StringComparison.Ordinal);
+        int imageIndex = rendered.IndexOf (command.EncodedSixel, StringComparison.Ordinal);
+        Assert.True (imageIndex > 0);
+        Assert.InRange (clearIndex, 0, imageIndex - 1);
+    }
+
+    // Codex - GPT-6
+    [Theory]
+    [InlineData (false)]
+    [InlineData (true)]
+    public void Write_SixelRasterImage_ClearsBottomCellUsingEncodedHeight (bool cacheSixel)
+    {
+        StringBuilder terminalOutput = new ();
+        using AnsiOutput output = new (bytes =>
+                                       {
+                                           terminalOutput.Append (Encoding.UTF8.GetString (bytes));
+
+                                           return true;
+                                       });
+        output.UseKittyGraphics = false;
+        IOutputBuffer buffer = output.GetLastBuffer ()!;
+        buffer.SetSize (1, 6);
+        SixelEncoder encoder = new ();
+        Color [,] tallerPixels = CreateSolidImage (10, 60, new Color (255, 0, 0));
+        RasterImageCommand command = new ()
+        {
+            Id = "image",
+            Pixels = tallerPixels,
+            Encoder = encoder,
+            EncodedSixel = cacheSixel ? encoder.EncodeSixel (tallerPixels) : null,
+            EncodedSixelHeight = cacheSixel ? 60 : null,
+            DestinationCells = new Rectangle (0, 0, 1, 6),
+            SixelCellPixelSize = new Size (10, 10)
+        };
+        const string bottomCellClear = "\u001b[6;1H\u001b[39m\u001b[49m ";
+        buffer.AddRasterImage (command);
+        output.Write (buffer);
+        Assert.DoesNotContain (bottomCellClear, terminalOutput.ToString ());
+
+        terminalOutput.Clear ();
+        encoder.AvoidBottomScroll = true;
+        Color [,] shorterPixels = CreateSolidImage (10, 60, new Color (0, 255, 0));
+        command.Pixels = shorterPixels;
+        command.EncodedSixel = cacheSixel ? encoder.EncodeSixel (shorterPixels) : null;
+        command.EncodedSixelHeight = cacheSixel ? 54 : null;
+        if (cacheSixel)
+        {
+            encoder.AvoidBottomScroll = false;
+        }
+        command.IsDirty = true;
+        output.Write (buffer);
+
+        string rendered = terminalOutput.ToString ();
+        int imageIndex = rendered.IndexOf ("\"1;1;10;54", StringComparison.Ordinal);
+        Assert.True (imageIndex > 0);
+        Assert.Contains (bottomCellClear, rendered [..imageIndex]);
     }
 
     [Fact]
@@ -1965,6 +2146,103 @@ public class OutputBaseTests
         // Assert
         string delete = KittyGraphicsEncoder.EncodeDeletePlacements (KittyGraphicsEncoder.GetImageId ("image"));
         Assert.Contains (delete, result);
+    }
+
+    // Codex - GPT-6
+    [Theory]
+    [InlineData (false)]
+    [InlineData (true)]
+    public void Write_SwitchingToSixel_DeletesKittyPlacementBeforeRedraw (bool useSourceCrop)
+    {
+        StringBuilder terminalOutput = new ();
+        using AnsiOutput output = new (bytes =>
+                                       {
+                                           terminalOutput.Append (Encoding.UTF8.GetString (bytes));
+
+                                           return true;
+                                       });
+        output.UseKittyGraphics = true;
+        IOutputBuffer buffer = output.GetLastBuffer ()!;
+        Color [,] pixels = CreateSolidImage (2, 2, new Color (255, 0, 0));
+        Rectangle destination = new (0, 0, 2, 2);
+        const string imageId = "image";
+        RasterImageCommand kitty = new ()
+        {
+            Id = imageId,
+            Pixels = pixels,
+            DestinationCells = destination,
+            SourceRect = useSourceCrop ? destination : null,
+            RenderAfterText = !useSourceCrop
+        };
+        buffer.AddRasterImage (kitty);
+        output.Write (buffer);
+        Assert.Contains (useSourceCrop ? "a=t" : "a=T", terminalOutput.ToString ());
+
+        terminalOutput.Clear ();
+        output.UseKittyGraphics = false;
+        string sixel = new SixelEncoder ().EncodeSixel (pixels);
+        buffer.AddRasterImage (new RasterImageCommand
+        {
+            Id = imageId,
+            Pixels = pixels,
+            EncodedSixel = sixel,
+            DestinationCells = destination,
+            RenderAfterText = !useSourceCrop
+        });
+        output.Write (buffer);
+
+        string rendered = terminalOutput.ToString ();
+        int sixelIndex = rendered.IndexOf (sixel, StringComparison.Ordinal);
+        Assert.True (sixelIndex > 0);
+        string delete = KittyGraphicsEncoder.EncodeDeletePlacements (KittyGraphicsEncoder.GetImageId (imageId));
+        Assert.Contains (delete, rendered [..sixelIndex]);
+
+        terminalOutput.Clear ();
+        output.UseKittyGraphics = true;
+        kitty.IsDirty = true;
+        buffer.AddRasterImage (kitty);
+        output.Write (buffer);
+        Assert.Contains (useSourceCrop ? "a=t" : "a=T", terminalOutput.ToString ());
+    }
+
+    // Codex - GPT-6
+    [Theory]
+    [InlineData (false)]
+    [InlineData (true)]
+    public void Dispose_DeletesKittyImageBeforeRestoringScreen (bool useSourceCrop)
+    {
+        StringBuilder terminalOutput = new ();
+        const string imageId = "image";
+        string delete = KittyGraphicsEncoder.EncodeDeletePlacements (KittyGraphicsEncoder.GetImageId (imageId));
+
+        using (AnsiOutput output = new (bytes =>
+                                       {
+                                           terminalOutput.Append (Encoding.UTF8.GetString (bytes));
+
+                                           return true;
+                                       }))
+        {
+            output.UseKittyGraphics = true;
+            IOutputBuffer buffer = output.GetLastBuffer ()!;
+            buffer.AddRasterImage (new RasterImageCommand
+            {
+                Id = imageId,
+                Pixels = CreateSolidImage (2, 2, new Color (255, 0, 0)),
+                DestinationCells = new Rectangle (0, 0, 1, 1),
+                SourceRect = useSourceCrop ? new Rectangle (0, 0, 2, 2) : null,
+                RenderAfterText = !useSourceCrop
+            });
+            output.Write (buffer);
+            Assert.Contains (useSourceCrop ? "a=t" : "a=T", terminalOutput.ToString ());
+
+            buffer.RemoveRasterImage (imageId);
+            terminalOutput.Clear ();
+        }
+
+        string cleanup = terminalOutput.ToString ();
+        int restoreIndex = cleanup.IndexOf (EscSeqUtils.CSI_RestoreCursorAndRestoreAltBufferWithBackscroll, StringComparison.Ordinal);
+        Assert.True (restoreIndex > 0);
+        Assert.Contains (delete, cleanup [..restoreIndex]);
     }
 
     // Claude - Opus 4.8
