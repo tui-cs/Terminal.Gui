@@ -1454,9 +1454,10 @@ public class OutputBaseTests
     }
 
     [Fact]
-    public void Write_RasterImage_RenderAfterText_RendersAfterDirtyCells ()
+    public void Write_SixelOverlay_SynchronizesTextAndRaster ()
     {
-        AnsiOutput output = new ();
+        using AnsiOutput output = new ();
+        output.UseKittyGraphics = false;
         IOutputBuffer buffer = output.GetLastBuffer ()!;
         buffer.SetSize (2, 2);
         buffer.Clip = new Region (new Rectangle (0, 0, 2, 2));
@@ -1478,7 +1479,11 @@ public class OutputBaseTests
 
         int textIndex = rendered.IndexOf ("\u03a9", StringComparison.Ordinal);
         int imageIndex = rendered.IndexOf ("\u001bP", StringComparison.Ordinal);
-        Assert.InRange (textIndex, 0, imageIndex - 1);
+        int beginIndex = rendered.IndexOf ("\u001b[?2026h", StringComparison.Ordinal);
+        int endIndex = rendered.IndexOf ("\u001b[?2026l", StringComparison.Ordinal);
+        Assert.InRange (beginIndex, 0, textIndex - 1);
+        Assert.InRange (textIndex, beginIndex + 1, imageIndex - 1);
+        Assert.InRange (imageIndex, textIndex + 1, endIndex - 1);
     }
 
     [Fact]
@@ -1510,32 +1515,42 @@ public class OutputBaseTests
     }
 
     [Fact]
-    public void Write_SixelRasterImage_RenderAfterText_SkipsDirtyBlankCellsBeforeRaster ()
+    public void Write_SixelOverlay_PreservesTextAndFlushesItsReplacementBlank ()
     {
-        AnsiOutput output = new () { UseKittyGraphics = false };
+        using AnsiOutput output = new ();
+        output.UseKittyGraphics = false;
         IOutputBuffer buffer = output.GetLastBuffer ()!;
         buffer.SetSize (1, 1);
 
         const string encodedSixel = "\u001bPIMG\u001b\\";
 
-        buffer.AddRasterImage (new RasterImageCommand
+        buffer.Move (0, 0);
+        buffer.AddStr ("X");
+
+        RasterImageCommand overlay = new ()
         {
             Id = "image",
             Pixels = CreateSolidImage (1, 1, new Color (255, 0, 0)),
             EncodedSixel = encodedSixel,
             DestinationCells = new Rectangle (0, 0, 1, 1),
             RenderAfterText = true
-        });
+        };
+        buffer.AddRasterImage (overlay);
+        output.Write (buffer);
+        Assert.Contains ("X", output.GetLastOutput ());
 
         buffer.Move (0, 0);
+        buffer.CurrentAttribute = new (Color.None, Color.None);
         buffer.AddStr (" ");
+        overlay.IsDirty = true;
+        buffer.AddRasterImage (overlay);
 
         output.Write (buffer);
         string rendered = output.GetLastOutput ();
 
         int imageIndex = rendered.IndexOf (encodedSixel, StringComparison.Ordinal);
         Assert.True (imageIndex >= 0);
-        Assert.DoesNotContain (" ", rendered [..imageIndex]);
+        Assert.Contains (" ", rendered [..imageIndex]);
     }
 
     [Fact]

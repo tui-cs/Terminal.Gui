@@ -179,6 +179,10 @@ public abstract class OutputBase
         OutputDirtyState dirtyState = new (buffer, ref _dirtyChanges);
         _clearLastOutputPending = true;
         _kittyImagesTouchedThisFrame.Clear ();
+        bool synchronizeSixelOverlay = this is AnsiOutput { AppModel: AppModel.FullScreen }
+                                      && !IsLegacyConsole
+                                      && !UseKittyGraphics
+                                      && buffer.GetRasterImages ().Any (image => image.RenderAfterText && (image.IsDirty || image.AlwaysRender));
 
         try
         {
@@ -186,6 +190,12 @@ public abstract class OutputBase
             {
                 // A short native write can leave a control string open and terminal state uncertain.
                 WriteEncodedString ("\u001b\\" + EscSeqUtils.OSC_EndHyperlink () + EscSeqUtils.CSI_ResetAttributes);
+
+                if (_recoverSynchronizedOutput)
+                {
+                    WriteEncodedString (EscSeqUtils.CSI + "?2026l");
+                }
+
                 _redrawTextStyle = TextStyle.None;
 
                 foreach (int imageId in _kittyDeletesToRetry)
@@ -194,10 +204,23 @@ public abstract class OutputBase
                 }
             }
 
+            if (synchronizeSixelOverlay)
+            {
+                _recoverSynchronizedOutput = true;
+                WriteEncodedString (EscSeqUtils.CSI + "?2026h");
+            }
+
             WriteFrame (buffer, ref dirtyState);
+
+            if (synchronizeSixelOverlay)
+            {
+                WriteEncodedString (EscSeqUtils.CSI + "?2026l");
+            }
+
             FlushFrame ();
             _inlineSixelPlacements.ExceptWith (clearedInlineSixels);
             _recoverOutputState = false;
+            _recoverSynchronizedOutput = false;
             _kittyDeletesToRetry.Clear ();
         }
         catch
@@ -212,6 +235,7 @@ public abstract class OutputBase
     internal virtual void FlushFrame () { }
 
     private bool _recoverOutputState;
+    private bool _recoverSynchronizedOutput;
     internal bool HasPendingOutputRecovery => _recoverOutputState;
     private int []? _dirtyChanges;
     private readonly HashSet<int> _kittyImagesTouchedThisFrame = [];
@@ -330,7 +354,7 @@ public abstract class OutputBase
         int lastCol = -1;
 
         InvalidateRowsWithUrlsIfStale (buffer, rows, cols);
-        IReadOnlyList<Rectangle> rasterCellRectangles = GetRasterCellRectangles (buffer);
+        IReadOnlyList<Rectangle> rasterCellRectangles = GetRasterCellRectangles (buffer, excludeSixelOverlays: !UseKittyGraphics);
 
         // Erase Kitty placements for images that were present last frame but are gone now. Kitty
         // placements persist until explicitly deleted, so removed images would otherwise linger.
@@ -966,7 +990,7 @@ public abstract class OutputBase
         }
 
         StringBuilder ansiOutput = new ();
-        IReadOnlyList<Rectangle> rasterCellRectangles = GetRasterCellRectangles (buffer);
+        IReadOnlyList<Rectangle> rasterCellRectangles = GetRasterCellRectangles (buffer, excludeSixelOverlays: !UseKittyGraphics);
         bool wroteRasterImages = AppendRasterImageAnsi (buffer, ansiOutput, renderAfterText: false);
 
         if (wroteRasterImages)
@@ -1119,13 +1143,19 @@ public abstract class OutputBase
         Write (output);
     }
 
-    private static IReadOnlyList<Rectangle> GetRasterCellRectangles (IOutputBuffer buffer)
+    private static IReadOnlyList<Rectangle> GetRasterCellRectangles (IOutputBuffer buffer, bool excludeSixelOverlays = false)
     {
         List<Rectangle> rectangles = [];
         Rectangle screen = new (0, 0, buffer.Cols, buffer.Rows);
 
         foreach (RasterImageCommand command in buffer.GetRasterImages ())
         {
+            // Transparent Sixel overlays need blank cells emitted first to erase old text and pixels.
+            if (excludeSixelOverlays && command.RenderAfterText)
+            {
+                continue;
+            }
+
             foreach (Rectangle visibleCells in GetVisibleRasterCellRectangles (command))
             {
                 Rectangle visible = Rectangle.Intersect (visibleCells, screen);
