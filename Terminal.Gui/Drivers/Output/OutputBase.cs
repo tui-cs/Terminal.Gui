@@ -1346,7 +1346,8 @@ public abstract class OutputBase
                 if (sixelCellPixels is { Width: > 0, Height: > 0 } cellPixels)
                 {
                     int? cachedHeight = visibleCells == command.DestinationCells && command.EncodedSixel is not null ? command.EncodedSixelHeight : null;
-                    int encodedHeight = cachedHeight ?? command.Encoder?.GetPixelsHeight (pixels) ?? pixels.GetLength (1);
+                    SixelEncoder? encoder = command.PreparedSixelEncoder ?? command.Encoder;
+                    int encodedHeight = cachedHeight ?? encoder?.GetPixelsHeight (pixels) ?? pixels.GetLength (1);
                     ClearPartialSixelCells (buffer, visibleCells, pixels.GetLength (0), encodedHeight, cellPixels);
                 }
 
@@ -1621,6 +1622,11 @@ public abstract class OutputBase
         if (command.EncodedSixel is { } encodedSixel && visibleCells == command.DestinationCells)
         {
             return encodedSixel;
+        }
+
+        if (command.PreparedSixelEncoder is { } preparedEncoder)
+        {
+            return preparedEncoder.EncodeWithPreparedPalette (pixels);
         }
 
         SixelEncoder encoder = command.Encoder ?? new ();

@@ -70,6 +70,9 @@ public class RasterImageCommand
     /// </summary>
     public SixelEncoder? Encoder { get; set; }
 
+    // The encoder that produced EncodedSixel, with the palette and color lookup for these pixels.
+    internal SixelEncoder? PreparedSixelEncoder { get; set; }
+
     // Sixel pixels can end inside a cell. The output needs the cell size to clear that edge.
     internal Size? SixelCellPixelSize { get; set; }
 

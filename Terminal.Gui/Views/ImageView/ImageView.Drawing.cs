@@ -205,6 +205,7 @@ public partial class ImageView
             // to the current viewport while a smaller render is pending.
             DestinationCells = new Rectangle (sixelDestinationCells.Location, scaledCellSize),
             Encoder = SixelEncoder,
+            PreparedSixelEncoder = _preparedSixelEncoder,
             SixelCellPixelSize = request.Resolution,
             IsDirty = true
         };

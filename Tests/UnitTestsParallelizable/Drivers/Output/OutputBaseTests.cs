@@ -1241,6 +1241,38 @@ public class OutputBaseTests
         Assert.DoesNotContain ("\"1;1;2;2", ansi);
     }
 
+    [Fact]
+    public void ToAnsi_ClippedSixelRasterImage_ReusesFullImagePalette ()
+    {
+        using AnsiOutput output = new ();
+        output.UseKittyGraphics = false;
+        IOutputBuffer buffer = output.GetLastBuffer ()!;
+        buffer.SetSize (3, 1);
+        buffer.Clip = new Region (new Rectangle (2, 0, 1, 1));
+
+        Color red = new (255, 0, 0);
+        Color blue = new (0, 0, 255);
+        Color [,] pixels = { { red }, { red }, { blue } };
+        SixelEncoder encoder = new ();
+        encoder.Quantizer.MaxColors = 1;
+        string fullImage = encoder.EncodeSixel (pixels);
+
+        buffer.AddRasterImage (new RasterImageCommand
+        {
+            Id = "image",
+            Pixels = pixels,
+            EncodedSixel = fullImage,
+            PreparedSixelEncoder = encoder,
+            DestinationCells = new Rectangle (0, 0, 3, 1),
+            SixelCellPixelSize = new Size (1, 1)
+        });
+
+        string ansi = output.ToAnsi (buffer);
+
+        Assert.Contains ("\"1;1;1;1#0;2;100;0;0", ansi);
+        Assert.DoesNotContain (fullImage, ansi);
+    }
+
     // Copilot - GPT-5.5
     [Theory]
     [InlineData (null)]
