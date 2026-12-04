@@ -73,12 +73,12 @@ internal class DoomFire
         // Sixel positioning uses terminal cells, so keep any partial cell above the flames.
         int top = firstVisibleRow / pixelsPerRow * pixelsPerRow;
 
-        if (top == 0)
+        if (top == 0 && renderedHeight == _height)
         {
             return _firePixels;
         }
 
-        int height = _height - top;
+        int height = renderedHeight - top;
 
         if (_croppedPixels?.GetLength (1) != height)
         {

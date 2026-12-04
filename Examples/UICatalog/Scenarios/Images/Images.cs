@@ -25,6 +25,7 @@ public class Images : Scenario
     private DoomFire? _fire;
     private SixelEncoder _fireEncoder = new ();
     private int _fireFrameCounter;
+    private object? _fireTimer;
     private Image<Rgba32>? _fullResImage;
     private bool _isDisposed;
     private Label _kittyStatus = null!;
@@ -109,7 +110,7 @@ public class Images : Scenario
         _win.Add (btnOpenImage);
 
         Button btnStartFire = new () { X = Pos.Right (btnOpenImage), Y = Pos.Top (btnOpenImage), Text = "Start _Fire" };
-        btnStartFire.Accepting += BtnStartFireOnAccept;
+        btnStartFire.Accepting += (_, _) => ToggleFire (btnStartFire);
         _win.Add (btnStartFire);
 
         Tabs tabs = new () { Y = Pos.Bottom (btnOpenImage), Width = Dim.Fill (), Height = Dim.Fill () };
@@ -157,23 +158,28 @@ public class Images : Scenario
             return false;
         }
 
-        if (_fire is not { } fire)
+        if (_fire is null)
         {
             return false;
         }
 
-        if (_app.TopRunnableView != _win)
-        {
-            return true;
-        }
-
-        fire.AdvanceFrame ();
+        _fire.AdvanceFrame ();
         _fireFrameCounter++;
 
         // Control frame rate by adjusting this. Lower number means more FPS.
-        if (_fireFrameCounter % 2 != 0)
+        if (_fireFrameCounter % 2 == 0)
         {
-            return true;
+            _win.SetNeedsDraw ();
+        }
+
+        return true;
+    }
+
+    private void DrawFire ()
+    {
+        if (_fire is not { } fire || _fireFrameCounter < 2)
+        {
+            return;
         }
 
         Color [,] pixels = fire.GetFirePixels ();
@@ -182,6 +188,7 @@ public class Images : Scenario
 
         if (useSixel)
         {
+            // Reserve the bottom band before clipping so interior fragments keep all their rows.
             pixels = fire.GetFirePixels (resolution.Height, GetSixelFireHeight (pixels.GetLength (1)));
         }
 
@@ -189,16 +196,15 @@ public class Images : Scenario
         {
             Id = FIRE_RASTER_IMAGE_ID,
             Pixels = pixels,
-            DestinationCells = GetFireDestinationCells (pixels, resolution, useSixel),
+            DestinationCells = GetFireDestinationCells (pixels, resolution),
             Encoder = useSixel ? _fireEncoder : null,
+            SixelCellPixelSize = useSixel ? resolution : null,
             AlwaysRender = true,
             RenderAfterText = true
         };
 
-        _win.SetNeedsDraw ();
+        // The window's draw clip already excludes the views drawn above it, including modal dialogs.
         _app.Driver?.GetOutputBuffer ().AddRasterImage (command);
-
-        return true;
     }
 
     private void ApplyRasterProtocolSelection ()
@@ -237,10 +243,21 @@ public class Images : Scenario
         return matrix;
     }
 
-    private void BtnStartFireOnAccept (object? sender, CommandEventArgs e)
+    private void ToggleFire (Button button)
     {
         if (_fire is not null)
         {
+            _fire = null;
+            if (_fireTimer is { } timer)
+            {
+                _app.RemoveTimeout (timer);
+                _fireTimer = null;
+            }
+
+            _app.Driver?.GetOutputBuffer ().RemoveRasterImage (FIRE_RASTER_IMAGE_ID);
+            button.Text = "Start _Fire";
+            _win.SetNeedsDraw ();
+
             return;
         }
 
@@ -267,6 +284,7 @@ public class Images : Scenario
         _winSize = _win.Viewport.Size;
 
         GenerateRasterFire (true);
+        button.Text = "Stop _Fire";
     }
 
     private void BuildCellTab (View tabCell)
@@ -343,7 +361,7 @@ public class Images : Scenario
         int pixelsPerRow = Math.Max (1, _pxY.Value);
         Size fireCellSize = GetFireTargetCellSize ();
         _fire = new DoomFire (fireCellSize.Width * pixelsPerColumn, fireCellSize.Height * pixelsPerRow);
-        _fireEncoder = new SixelEncoder { AvoidBottomScroll = IsSixelRasterPath () };
+        _fireEncoder = new SixelEncoder ();
 
         if (_sixelSupportResult is { } sixel)
         {
@@ -356,7 +374,7 @@ public class Images : Scenario
 
         if (addTimeout)
         {
-            _app.AddTimeout (TimeSpan.FromMilliseconds (30), AdvanceFireTimerCallback);
+            _fireTimer = _app.AddTimeout (TimeSpan.FromMilliseconds (30), AdvanceFireTimerCallback);
         }
     }
 
@@ -369,11 +387,11 @@ public class Images : Scenario
 
     private static int GetSixelFireHeight (int height) => height > 6 ? height - 6 : height;
 
-    private Rectangle GetFireDestinationCells (Color [,] pixels, Size resolution, bool useSixel)
+    private Rectangle GetFireDestinationCells (Color [,] pixels, Size resolution)
     {
         Rectangle frameScreen = _win.FrameToScreen ();
         int pixelWidth = pixels.GetLength (0);
-        int pixelHeight = useSixel ? GetSixelFireHeight (pixels.GetLength (1)) : pixels.GetLength (1);
+        int pixelHeight = pixels.GetLength (1);
         int width = (pixelWidth + resolution.Width - 1) / resolution.Width;
         int height = (pixelHeight + resolution.Height - 1) / resolution.Height;
 
@@ -684,6 +702,12 @@ public class Images : Scenario
 
     private sealed class ImagesWindow (Images scenario) : Window
     {
+        protected override void OnDrawComplete (DrawContext? context)
+        {
+            base.OnDrawComplete (context);
+            scenario.DrawFire ();
+        }
+
         internal override void CollectActiveRasterImageIds (HashSet<string> ids)
         {
             if (!Visible)
@@ -693,7 +717,7 @@ public class Images : Scenario
 
             base.CollectActiveRasterImageIds (ids);
 
-            if (scenario._fire is not null && App?.TopRunnableView == this)
+            if (scenario._fire is not null)
             {
                 ids.Add (FIRE_RASTER_IMAGE_ID);
             }
