@@ -162,6 +162,11 @@ public class Images : Scenario
             return false;
         }
 
+        if (_app.TopRunnableView != _win)
+        {
+            return true;
+        }
+
         fire.AdvanceFrame ();
         _fireFrameCounter++;
 
@@ -694,7 +699,7 @@ public class Images : Scenario
 
             base.CollectActiveRasterImageIds (ids);
 
-            if (scenario._fire is not null)
+            if (scenario._fire is not null && App?.TopRunnableView == this)
             {
                 ids.Add (FIRE_RASTER_IMAGE_ID);
             }

@@ -9,11 +9,12 @@ public class ImagesScenarioFireTests
     [Theory]
     [InlineData (false)]
     [InlineData (true)]
-    public void StartFire_KeepsAdvancingRasterFramesAfterDraw (bool useKitty)
+    public void StartFire_PausesUnderModalAndResumesAfterClose (bool useKitty)
     {
         using Images scenario = new ();
         RasterImageCommand? previousFrame = null;
         var framesDrawn = 0;
+        var modalChecks = 0;
         Application.InstanceInitialized += ConfigureScenario;
 
         try
@@ -26,6 +27,7 @@ public class ImagesScenarioFireTests
         }
 
         Assert.Equal (2, framesDrawn);
+        Assert.Equal (2, modalChecks);
 
         void ConfigureScenario (object? _, Terminal.Gui.App.EventArgs<IApplication> e)
         {
@@ -76,11 +78,42 @@ public class ImagesScenarioFireTests
                                              previousFrame = frame;
                                              framesDrawn++;
 
+                                             if (framesDrawn == 1)
+                                             {
+                                                 app.AddTimeout (TimeSpan.Zero, RunModal);
+
+                                                 return;
+                                             }
+
                                              if (framesDrawn == 2)
                                              {
                                                  app.RequestStop ();
                                              }
                                          };
+
+            bool RunModal ()
+            {
+                using Dialog dialog = new ();
+                dialog.Title = "Modal over fire";
+                app.AddTimeout (TimeSpan.FromMilliseconds (60), () =>
+                                {
+                                    Assert.DoesNotContain (driver.GetOutputBuffer ().GetRasterImages (),
+                                                           image => image.Id == "UICatalog.Images.Fire");
+                                    modalChecks++;
+
+                                    if (modalChecks < 2)
+                                    {
+                                        return true;
+                                    }
+
+                                    app.RequestStop ();
+
+                                    return false;
+                                });
+                app.Run (dialog);
+
+                return false;
+            }
         }
     }
 }
