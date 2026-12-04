@@ -363,20 +363,22 @@ public class ImageViewTests
         runnable.Height = 4;
         app.Begin (runnable);
 
-        ImageView imageView = new () { Width = 4, Height = 4, Image = CreateCoordinateImage (4, 4) };
+        ImageView imageView = new () { Width = 2, Height = 4, AllowSixelUpscaling = false, Image = CreateCoordinateImage (17, 40) };
         runnable.Add (imageView);
         app.LayoutAndDraw ();
 
         RasterImageCommand original = Assert.Single (driver.GetOutputBuffer ().GetRasterImages ());
         imageView.UseBackgroundRendering = true;
-        imageView.Width = 2;
+        imageView.Width = 1;
         app.LayoutAndDraw ();
 
         RasterImageCommand duringResize = Assert.Single (driver.GetOutputBuffer ().GetRasterImages ());
         Assert.Same (original.Pixels, duringResize.Pixels);
         Assert.Equal (original.DestinationCells, duringResize.DestinationCells);
-        Assert.False (duringResize.Clip!.Contains (2, 0));
-        Assert.DoesNotContain (original.EncodedSixel!, driver.ToAnsi ());
+        Assert.False (duringResize.Clip!.Contains (1, 0));
+        string ansi = driver.ToAnsi ();
+        Assert.DoesNotContain (original.EncodedSixel!, ansi);
+        Assert.Contains ("\"1;1;10;", ansi);
     }
 
     // Copilot - GPT-5.5

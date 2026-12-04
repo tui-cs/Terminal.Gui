@@ -1304,12 +1304,14 @@ public abstract class OutputBase
 
             foreach (Rectangle visibleCells in visibleRects)
             {
-                if (!TryCropRasterImagePixels (command.Pixels!, command.DestinationCells, visibleCells, out Color [,] pixels))
+                Size? sixelCellPixels = UseKittyGraphics ? null : command.SixelCellPixelSize;
+
+                if (!TryCropRasterImagePixels (command.Pixels!, command.DestinationCells, visibleCells, sixelCellPixels, out Color [,] pixels))
                 {
                     continue;
                 }
 
-                if (!UseKittyGraphics && command.SixelCellPixelSize is { Width: > 0, Height: > 0 } cellPixels)
+                if (sixelCellPixels is { Width: > 0, Height: > 0 } cellPixels)
                 {
                     ClearPartialSixelCells (buffer, visibleCells, pixels, cellPixels);
                 }
@@ -1536,7 +1538,9 @@ public abstract class OutputBase
 
             foreach (Rectangle visibleCells in GetVisibleRasterCellRectangles (command))
             {
-                if (!TryCropRasterImagePixels (sourcePixels, command.DestinationCells, visibleCells, out Color [,] pixels))
+                Size? sixelCellPixels = UseKittyGraphics ? null : command.SixelCellPixelSize;
+
+                if (!TryCropRasterImagePixels (sourcePixels, command.DestinationCells, visibleCells, sixelCellPixels, out Color [,] pixels))
                 {
                     continue;
                 }
@@ -1620,6 +1624,7 @@ public abstract class OutputBase
     private static bool TryCropRasterImagePixels (Color [,] source,
                                                  Rectangle destinationCells,
                                                  Rectangle visibleCells,
+                                                 Size? sixelCellPixels,
                                                  out Color [,] pixels)
     {
         pixels = source;
@@ -1637,15 +1642,10 @@ public abstract class OutputBase
             return false;
         }
 
-        int xStart = ScaleCellOffsetToPixels (visibleCells.X - destinationCells.X, destinationCells.Width, sourceWidth);
-        int xEnd = ScaleCellOffsetToPixels (visibleCells.Right - destinationCells.X, destinationCells.Width, sourceWidth);
-        int yStart = ScaleCellOffsetToPixels (visibleCells.Y - destinationCells.Y, destinationCells.Height, sourceHeight);
-        int yEnd = ScaleCellOffsetToPixels (visibleCells.Bottom - destinationCells.Y, destinationCells.Height, sourceHeight);
-
-        xStart = Math.Clamp (xStart, 0, sourceWidth);
-        xEnd = Math.Clamp (xEnd, xStart, sourceWidth);
-        yStart = Math.Clamp (yStart, 0, sourceHeight);
-        yEnd = Math.Clamp (yEnd, yStart, sourceHeight);
+        int xStart = ScaleCellOffsetToPixels (visibleCells.X - destinationCells.X, destinationCells.Width, sourceWidth, sixelCellPixels?.Width);
+        int xEnd = ScaleCellOffsetToPixels (visibleCells.Right - destinationCells.X, destinationCells.Width, sourceWidth, sixelCellPixels?.Width);
+        int yStart = ScaleCellOffsetToPixels (visibleCells.Y - destinationCells.Y, destinationCells.Height, sourceHeight, sixelCellPixels?.Height);
+        int yEnd = ScaleCellOffsetToPixels (visibleCells.Bottom - destinationCells.Y, destinationCells.Height, sourceHeight, sixelCellPixels?.Height);
 
         int width = xEnd - xStart;
         int height = yEnd - yStart;
@@ -1675,8 +1675,12 @@ public abstract class OutputBase
         return true;
     }
 
-    private static int ScaleCellOffsetToPixels (int cellOffset, int cellCount, int pixelCount) =>
-        (int)((long)cellOffset * pixelCount / cellCount);
+    private static int ScaleCellOffsetToPixels (int cellOffset, int cellCount, int pixelCount, int? cellPixels)
+    {
+        long offset = cellPixels is > 0 ? (long)cellOffset * cellPixels.Value : (long)cellOffset * pixelCount / cellCount;
+
+        return (int)Math.Clamp (offset, 0, pixelCount);
+    }
 
     /// <summary>
     ///     Writes buffered output to console, then clears the buffer and advances
