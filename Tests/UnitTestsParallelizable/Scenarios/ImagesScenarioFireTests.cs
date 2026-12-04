@@ -80,6 +80,13 @@ public class ImagesScenarioFireTests
 
                                              if (framesDrawn == 1)
                                              {
+                                                 if (!useKitty)
+                                                 {
+                                                     Rectangle window = app.TopRunnableView!.FrameToScreen ();
+                                                     Assert.True (frame.DestinationCells.Top > window.Top);
+                                                     Assert.Equal (window.Bottom, frame.DestinationCells.Bottom);
+                                                 }
+
                                                  app.AddTimeout (TimeSpan.Zero, RunModal);
 
                                                  return;

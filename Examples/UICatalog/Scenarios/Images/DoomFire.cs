@@ -16,6 +16,7 @@ internal class DoomFire
     private readonly int _width;
     private readonly int _height;
     private readonly Color [,] _firePixels;
+    private Color [,] _croppedPixels;
     private readonly Random _random = new ();
 
     public Color [] Palette => _palette;
@@ -49,6 +50,48 @@ internal class DoomFire
     }
 
     public Color [,] GetFirePixels () => _firePixels;
+
+    public Color [,] GetFirePixels (int pixelsPerRow, int renderedHeight)
+    {
+        int firstVisibleRow = 0;
+
+        for (; firstVisibleRow < renderedHeight - 1; firstVisibleRow++)
+        {
+            int x = 0;
+
+            while (x < _width && _firePixels [x, firstVisibleRow].A == 0)
+            {
+                x++;
+            }
+
+            if (x < _width)
+            {
+                break;
+            }
+        }
+
+        // Sixel positioning uses terminal cells, so keep any partial cell above the flames.
+        int top = firstVisibleRow / pixelsPerRow * pixelsPerRow;
+
+        if (top == 0)
+        {
+            return _firePixels;
+        }
+
+        int height = _height - top;
+
+        if (_croppedPixels?.GetLength (1) != height)
+        {
+            _croppedPixels = new Color [_width, height];
+        }
+
+        for (int x = 0; x < _width; x++)
+        {
+            Array.Copy (_firePixels, x * _height + top, _croppedPixels, x * height, height);
+        }
+
+        return _croppedPixels;
+    }
 
     public void InitializeFire ()
     {

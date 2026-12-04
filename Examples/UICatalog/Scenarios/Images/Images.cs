@@ -176,14 +176,21 @@ public class Images : Scenario
             return true;
         }
 
-        Color [,] bmp = fire.GetFirePixels ();
+        Color [,] pixels = fire.GetFirePixels ();
+        Size resolution = GetPreferredRasterResolution ();
+        bool useSixel = IsSixelRasterPath ();
+
+        if (useSixel)
+        {
+            pixels = fire.GetFirePixels (resolution.Height, GetSixelFireHeight (pixels.GetLength (1)));
+        }
 
         RasterImageCommand command = new ()
         {
             Id = FIRE_RASTER_IMAGE_ID,
-            Pixels = bmp,
-            DestinationCells = GetFireDestinationCells (),
-            Encoder = IsSixelRasterPath () ? _fireEncoder : null,
+            Pixels = pixels,
+            DestinationCells = GetFireDestinationCells (pixels, resolution, useSixel),
+            Encoder = useSixel ? _fireEncoder : null,
             AlwaysRender = true,
             RenderAfterText = true
         };
@@ -360,30 +367,17 @@ public class Images : Scenario
         return new Size (Math.Max (1, frameSize.Width), Math.Max (1, frameSize.Height));
     }
 
-    private Size GetFireRenderedCellSize ()
-    {
-        int pixelsPerColumn = Math.Max (1, _pxX.Value);
-        int pixelsPerRow = Math.Max (1, _pxY.Value);
-        Size fireCellSize = GetFireTargetCellSize ();
-        Size resolution = GetPreferredRasterResolution ();
-        int pixelWidth = fireCellSize.Width * pixelsPerColumn;
-        int pixelHeight = fireCellSize.Height * pixelsPerRow;
+    private static int GetSixelFireHeight (int height) => height > 6 ? height - 6 : height;
 
-        if (IsSixelRasterPath ())
-        {
-            pixelHeight = Math.Max (1, pixelHeight - 6);
-        }
-
-        return new Size (Math.Max (1, (pixelWidth + resolution.Width - 1) / resolution.Width),
-                         Math.Max (1, (pixelHeight + resolution.Height - 1) / resolution.Height));
-    }
-
-    private Rectangle GetFireDestinationCells ()
+    private Rectangle GetFireDestinationCells (Color [,] pixels, Size resolution, bool useSixel)
     {
         Rectangle frameScreen = _win.FrameToScreen ();
-        Size fireCellSize = GetFireRenderedCellSize ();
+        int pixelWidth = pixels.GetLength (0);
+        int pixelHeight = useSixel ? GetSixelFireHeight (pixels.GetLength (1)) : pixels.GetLength (1);
+        int width = (pixelWidth + resolution.Width - 1) / resolution.Width;
+        int height = (pixelHeight + resolution.Height - 1) / resolution.Height;
 
-        return new Rectangle (frameScreen.X, Math.Max (frameScreen.Y, frameScreen.Bottom - fireCellSize.Height), fireCellSize.Width, fireCellSize.Height);
+        return new Rectangle (frameScreen.X, Math.Max (frameScreen.Y, frameScreen.Bottom - height), width, height);
     }
 
     private int GetDefaultFirePixelsPerColumn () => Math.Max (1, GetPreferredRasterResolution ().Width);
