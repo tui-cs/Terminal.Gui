@@ -2152,6 +2152,63 @@ public class OutputBaseTests
     [Theory]
     [InlineData (false)]
     [InlineData (true)]
+    public void Write_SwitchingToSixel_DeletesKittyPlacementBeforeRedraw (bool useSourceCrop)
+    {
+        StringBuilder terminalOutput = new ();
+        using AnsiOutput output = new (bytes =>
+                                       {
+                                           terminalOutput.Append (Encoding.UTF8.GetString (bytes));
+
+                                           return true;
+                                       });
+        output.UseKittyGraphics = true;
+        IOutputBuffer buffer = output.GetLastBuffer ()!;
+        Color [,] pixels = CreateSolidImage (2, 2, new Color (255, 0, 0));
+        Rectangle destination = new (0, 0, 2, 2);
+        const string imageId = "image";
+        RasterImageCommand kitty = new ()
+        {
+            Id = imageId,
+            Pixels = pixels,
+            DestinationCells = destination,
+            SourceRect = useSourceCrop ? destination : null,
+            RenderAfterText = !useSourceCrop
+        };
+        buffer.AddRasterImage (kitty);
+        output.Write (buffer);
+        Assert.Contains (useSourceCrop ? "a=t" : "a=T", terminalOutput.ToString ());
+
+        terminalOutput.Clear ();
+        output.UseKittyGraphics = false;
+        string sixel = new SixelEncoder ().EncodeSixel (pixels);
+        buffer.AddRasterImage (new RasterImageCommand
+        {
+            Id = imageId,
+            Pixels = pixels,
+            EncodedSixel = sixel,
+            DestinationCells = destination,
+            RenderAfterText = !useSourceCrop
+        });
+        output.Write (buffer);
+
+        string rendered = terminalOutput.ToString ();
+        int sixelIndex = rendered.IndexOf (sixel, StringComparison.Ordinal);
+        Assert.True (sixelIndex > 0);
+        string delete = KittyGraphicsEncoder.EncodeDeletePlacements (KittyGraphicsEncoder.GetImageId (imageId));
+        Assert.Contains (delete, rendered [..sixelIndex]);
+
+        terminalOutput.Clear ();
+        output.UseKittyGraphics = true;
+        kitty.IsDirty = true;
+        buffer.AddRasterImage (kitty);
+        output.Write (buffer);
+        Assert.Contains (useSourceCrop ? "a=t" : "a=T", terminalOutput.ToString ());
+    }
+
+    // Codex - GPT-6
+    [Theory]
+    [InlineData (false)]
+    [InlineData (true)]
     public void Dispose_DeletesKittyImageBeforeRestoringScreen (bool useSourceCrop)
     {
         StringBuilder terminalOutput = new ();

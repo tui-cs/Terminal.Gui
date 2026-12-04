@@ -180,7 +180,7 @@ public class Images : Scenario
 
     private void DrawFire ()
     {
-        if (_fire is not { } fire || _fireFrameCounter < 2)
+        if (_fire is not { } fire || _fireFrameCounter < 2 || _app.Driver is not { } driver)
         {
             return;
         }
@@ -206,8 +206,45 @@ public class Images : Scenario
             RenderAfterText = true
         };
 
+        IOutputBuffer buffer = driver.GetOutputBuffer ();
         // The window's draw clip already excludes the views drawn above it, including modal dialogs.
-        _app.Driver?.GetOutputBuffer ().AddRasterImage (command);
+        Region? windowClip = buffer.Clip;
+        Region? fireClip = null;
+
+        if (useSixel)
+        {
+            // Some terminals replace an existing Sixel when a new one overlaps it,
+            // even where the new image is transparent.
+            foreach (RasterImageCommand image in buffer.GetRasterImages ())
+            {
+                if (image.RenderAfterText || !image.DestinationCells.IntersectsWith (command.DestinationCells))
+                {
+                    continue;
+                }
+
+                Region imageClip = image.Clip?.Clone () ?? new Region (image.DestinationCells);
+                imageClip.Intersect (image.DestinationCells);
+                fireClip ??= windowClip?.Clone () ?? new Region (driver.Screen);
+                fireClip.Exclude (imageClip);
+            }
+        }
+
+        try
+        {
+            if (fireClip is not null)
+            {
+                buffer.Clip = fireClip;
+            }
+
+            buffer.AddRasterImage (command);
+        }
+        finally
+        {
+            if (fireClip is not null)
+            {
+                buffer.Clip = windowClip;
+            }
+        }
     }
 
     private void ApplyRasterProtocolSelection ()

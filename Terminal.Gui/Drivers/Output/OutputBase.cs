@@ -197,17 +197,26 @@ public abstract class OutputBase
                 }
 
                 _redrawTextStyle = TextStyle.None;
-
-                foreach (int imageId in _kittyDeletesToRetry)
-                {
-                    DeleteKittyImage (imageId);
-                }
             }
 
             if (synchronizeSixelOverlay)
             {
                 _recoverSynchronizedOutput = true;
                 WriteEncodedString (EscSeqUtils.CSI + "?2026h");
+            }
+
+            if (!IsLegacyConsole)
+            {
+                if (!UseKittyGraphics)
+                {
+                    // Kitty placements survive text and Sixel writes, even when the same command IDs are reused.
+                    QueueResidentKittyDeletes ();
+                }
+
+                foreach (int imageId in _kittyDeletesToRetry)
+                {
+                    DeleteKittyImage (imageId);
+                }
             }
 
             WriteFrame (buffer, ref dirtyState);
