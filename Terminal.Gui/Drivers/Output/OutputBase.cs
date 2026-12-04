@@ -1345,7 +1345,9 @@ public abstract class OutputBase
 
                 if (sixelCellPixels is { Width: > 0, Height: > 0 } cellPixels)
                 {
-                    ClearPartialSixelCells (buffer, visibleCells, pixels, cellPixels);
+                    int? cachedHeight = visibleCells == command.DestinationCells && command.EncodedSixel is not null ? command.EncodedSixelHeight : null;
+                    int encodedHeight = cachedHeight ?? command.Encoder?.GetPixelsHeight (pixels) ?? pixels.GetLength (1);
+                    ClearPartialSixelCells (buffer, visibleCells, pixels.GetLength (0), encodedHeight, cellPixels);
                 }
 
                 int imageId = trackKitty ? GetKittyImageId (command.Id!, rectIndex) : 0;
@@ -1381,10 +1383,10 @@ public abstract class OutputBase
 
     // Text output skips raster-owned blanks. Clear the cells that the new Sixel leaves
     // partially uncovered before sending it so the previous frame cannot show through.
-    private void ClearPartialSixelCells (IOutputBuffer buffer, Rectangle placement, Color [,] pixels, Size cellPixels)
+    private void ClearPartialSixelCells (IOutputBuffer buffer, Rectangle placement, int encodedWidth, int encodedHeight, Size cellPixels)
     {
-        int rightEdge = placement.Left + pixels.GetLength (0) / cellPixels.Width;
-        int bottomEdge = placement.Top + pixels.GetLength (1) / cellPixels.Height;
+        int rightEdge = placement.Left + encodedWidth / cellPixels.Width;
+        int bottomEdge = placement.Top + encodedHeight / cellPixels.Height;
         Rectangle visible = Rectangle.Intersect (placement, new Rectangle (0, 0, buffer.Cols, buffer.Rows));
 
         if (buffer.Contents is not { } contents || visible.Width <= 0 || visible.Height <= 0)

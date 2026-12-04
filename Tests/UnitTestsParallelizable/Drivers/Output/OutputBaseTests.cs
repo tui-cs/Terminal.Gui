@@ -1635,6 +1635,58 @@ public class OutputBaseTests
         Assert.InRange (clearIndex, 0, imageIndex - 1);
     }
 
+    // Codex - GPT-6
+    [Theory]
+    [InlineData (false)]
+    [InlineData (true)]
+    public void Write_SixelRasterImage_ClearsBottomCellUsingEncodedHeight (bool cacheSixel)
+    {
+        StringBuilder terminalOutput = new ();
+        using AnsiOutput output = new (bytes =>
+                                       {
+                                           terminalOutput.Append (Encoding.UTF8.GetString (bytes));
+
+                                           return true;
+                                       });
+        output.UseKittyGraphics = false;
+        IOutputBuffer buffer = output.GetLastBuffer ()!;
+        buffer.SetSize (1, 6);
+        SixelEncoder encoder = new ();
+        Color [,] tallerPixels = CreateSolidImage (10, 60, new Color (255, 0, 0));
+        RasterImageCommand command = new ()
+        {
+            Id = "image",
+            Pixels = tallerPixels,
+            Encoder = encoder,
+            EncodedSixel = cacheSixel ? encoder.EncodeSixel (tallerPixels) : null,
+            EncodedSixelHeight = cacheSixel ? 60 : null,
+            DestinationCells = new Rectangle (0, 0, 1, 6),
+            SixelCellPixelSize = new Size (10, 10)
+        };
+        const string bottomCellClear = "\u001b[6;1H\u001b[39m\u001b[49m ";
+        buffer.AddRasterImage (command);
+        output.Write (buffer);
+        Assert.DoesNotContain (bottomCellClear, terminalOutput.ToString ());
+
+        terminalOutput.Clear ();
+        encoder.AvoidBottomScroll = true;
+        Color [,] shorterPixels = CreateSolidImage (10, 60, new Color (0, 255, 0));
+        command.Pixels = shorterPixels;
+        command.EncodedSixel = cacheSixel ? encoder.EncodeSixel (shorterPixels) : null;
+        command.EncodedSixelHeight = cacheSixel ? 54 : null;
+        if (cacheSixel)
+        {
+            encoder.AvoidBottomScroll = false;
+        }
+        command.IsDirty = true;
+        output.Write (buffer);
+
+        string rendered = terminalOutput.ToString ();
+        int imageIndex = rendered.IndexOf ("\"1;1;10;54", StringComparison.Ordinal);
+        Assert.True (imageIndex > 0);
+        Assert.Contains (bottomCellClear, rendered [..imageIndex]);
+    }
+
     [Fact]
     public void ToAnsi_SixelRasterImage_SkipsBlankCellsCoveredByRaster ()
     {

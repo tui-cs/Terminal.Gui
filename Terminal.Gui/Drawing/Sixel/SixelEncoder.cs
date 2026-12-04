@@ -272,7 +272,7 @@ public class SixelEncoder
         return false; // No pixel with A of 0 was found
     }
 
-    private int GetPixelsHeight (Color [,] pixels)
+    internal int GetPixelsHeight (Color [,] pixels)
     {
         int height = pixels.GetLength (1);
 

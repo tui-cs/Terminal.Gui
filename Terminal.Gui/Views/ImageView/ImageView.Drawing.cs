@@ -199,6 +199,7 @@ public partial class ImageView
             Id = RasterImageId,
             Pixels = _scaledImage,
             EncodedSixel = _encodedSixel,
+            EncodedSixelHeight = _encodedSixelHeight,
             EncodedKitty = _encodedKitty,
             // Keep the cached raster's full cell extent so the output layer can crop its pixels
             // to the current viewport while a smaller render is pending.

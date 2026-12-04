@@ -24,6 +24,8 @@ public class RasterImageCommand
     /// </remarks>
     public string? EncodedSixel { get; set; }
 
+    internal int? EncodedSixelHeight { get; set; }
+
     /// <summary>
     ///     Gets or sets pre-encoded Kitty graphics protocol data for <see cref="Pixels"/>.
     /// </summary>
