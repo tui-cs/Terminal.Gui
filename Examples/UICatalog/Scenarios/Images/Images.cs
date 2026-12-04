@@ -1,7 +1,6 @@
 #nullable enable
 
-using SixLabors.ImageSharp;
-using SixLabors.ImageSharp.PixelFormats;
+using SkiaSharp;
 
 // ReSharper disable AccessToDisposedClosure
 
@@ -26,7 +25,6 @@ public class Images : Scenario
     private SixelEncoder _fireEncoder = new ();
     private int _fireFrameCounter;
     private object? _fireTimer;
-    private Image<Rgba32>? _fullResImage;
     private bool _isDisposed;
     private Label _kittyStatus = null!;
     private KittyGraphicsSupportResult? _kittyGraphicsSupportResult;
@@ -152,7 +150,6 @@ public class Images : Scenario
     protected override void Dispose (bool disposing)
     {
         base.Dispose (disposing);
-        _fullResImage?.Dispose ();
         _app.Driver?.GetOutputBuffer ().RemoveRasterImage (FIRE_RASTER_IMAGE_ID);
         _isDisposed = true;
     }
@@ -474,11 +471,14 @@ public class Images : Scenario
 
     private void LoadImage (string path, bool showError)
     {
-        Image<Rgba32> img;
+        Color [,] image;
 
         try
         {
-            img = Image.Load<Rgba32> (File.ReadAllBytes (path));
+            using SKCodec codec = SKCodec.Create (path) ?? throw new InvalidDataException ("Unsupported or invalid image.");
+            SKImageInfo info = new (codec.Info.Width, codec.Info.Height, SKColorType.Rgba8888, SKAlphaType.Unpremul);
+            using SKBitmap bitmap = SKBitmap.Decode (codec, info) ?? throw new InvalidDataException ("Could not decode image.");
+            image = ConvertToColorArray (bitmap);
         }
         catch (Exception ex)
         {
@@ -490,14 +490,11 @@ public class Images : Scenario
             return;
         }
 
-        _fullResImage?.Dispose ();
-        _fullResImage = img;
-        Color [,] image = ConvertToColorArray (img);
         _cellImageView.Image = image;
         UpdateRasterImage (image);
     }
 
-    public static Color [,] ConvertToColorArray (Image<Rgba32> image)
+    public static Color [,] ConvertToColorArray (SKBitmap image)
     {
         int width = image.Width;
         int height = image.Height;
@@ -507,8 +504,8 @@ public class Images : Scenario
         {
             for (var y = 0; y < height; y++)
             {
-                Rgba32 pixel = image [x, y];
-                colors [x, y] = new Color (pixel.R, pixel.G, pixel.B);
+                SKColor pixel = image.GetPixel (x, y);
+                colors [x, y] = new Color (pixel.Red, pixel.Green, pixel.Blue);
             }
         }
 
