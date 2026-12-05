@@ -1,12 +1,65 @@
 // Copilot - Claude Sonnet 4.6
 
 using System.Reflection;
+using Moq;
 
 namespace DrawingTests;
 
 [Collection ("Environment Variable Tests")]
 public class KittyGraphicsSupportDetectorTests
 {
+    // Codex - GPT-6
+    [Theory]
+    [InlineData ("\u001b[6;20;10t", 20, 1)]
+    [InlineData ("\u001b[6;0;10t", 21, 3)]
+    [InlineData (null, 21, 3)]
+    public void Detect_Rio_PrefersCellSizeOverWindowEstimate (string? cellResponse, int expectedHeight, int expectedRequests)
+    {
+        string? previousTermProgram = Environment.GetEnvironmentVariable ("TERM_PROGRAM");
+        Environment.SetEnvironmentVariable ("TERM_PROGRAM", "rio");
+
+        try
+        {
+            Queue<AnsiEscapeSequenceRequest> requests = new ();
+            Mock<IDriver> driver = new ();
+            driver.Setup (d => d.QueueAnsiRequest (It.IsAny<AnsiEscapeSequenceRequest> ()))
+                  .Callback<AnsiEscapeSequenceRequest> (requests.Enqueue);
+            KittyGraphicsSupportDetector detector = new (driver.Object);
+            KittyGraphicsSupportResult? result = null;
+            detector.Detect (value => result = value);
+
+            int requestCount = 0;
+            while (requests.TryDequeue (out AnsiEscapeSequenceRequest? request))
+            {
+                string? response = request.Value switch
+                {
+                    "6" => cellResponse,
+                    "4" => "\u001b[4;630;1000t",
+                    "8" => "\u001b[8;30;100t",
+                    _ => throw new InvalidOperationException ("Unexpected size query.")
+                };
+                requestCount++;
+
+                if (response is null)
+                {
+                    request.Abandoned! ();
+                    continue;
+                }
+
+                request.ResponseReceived (response);
+            }
+
+            Assert.Equal (expectedRequests, requestCount);
+            Assert.NotNull (result);
+            Assert.True (result.IsSupported);
+            Assert.Equal (new Size (10, expectedHeight), result.Resolution);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable ("TERM_PROGRAM", previousTermProgram);
+        }
+    }
+
     [Fact]
     public void Constructor_DriverParameter_IsNonNullableContract ()
     {

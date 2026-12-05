@@ -14,8 +14,8 @@ namespace Terminal.Gui.Drawing;
 ///     </para>
 ///     <para>
 ///         When support is confirmed, the detector attempts to derive the pixel-per-cell
-///         <see cref="KittyGraphicsSupportResult.Resolution"/> via ANSI window-size queries
-///         (the same fallback used by <see cref="SixelSupportDetector"/>).
+///         <see cref="KittyGraphicsSupportResult.Resolution"/> via an ANSI cell-size query,
+///         falling back to window-size queries.
 ///     </para>
 /// </remarks>
 public class KittyGraphicsSupportDetector
@@ -61,7 +61,27 @@ public class KittyGraphicsSupportDetector
             return;
         }
 
-        TryComputeResolution (result, resultCallback);
+        QueueRequest (EscSeqUtils.CSI_RequestSixelResolution,
+                      response =>
+                      {
+                          System.Text.RegularExpressions.Match match =
+                              System.Text.RegularExpressions.Regex.Match (response, @"\[6;(\d+);(\d+)t$");
+
+                          if (!match.Success
+                              || !int.TryParse (match.Groups [1].Value, out int height)
+                              || !int.TryParse (match.Groups [2].Value, out int width)
+                              || width <= 0
+                              || height <= 0)
+                          {
+                              TryComputeResolution (result, resultCallback);
+
+                              return;
+                          }
+
+                          result.Resolution = new Size (width, height);
+                          resultCallback (result);
+                      },
+                      () => TryComputeResolution (result, resultCallback));
     }
 
     private static bool IsKittySupportedByEnvironment ()

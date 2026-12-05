@@ -2,6 +2,25 @@ namespace Terminal.Gui.Views;
 
 public partial class ImageView
 {
+    internal bool IgnorePrescaledKittyGraphics
+    {
+        get;
+        set
+        {
+            if (field == value)
+            {
+                return;
+            }
+
+            field = value;
+
+            if (IsKittyGraphicsActive ())
+            {
+                InvalidateScaledImage (clearCurrentRender: true);
+            }
+        }
+    }
+
     private string? _encodedSixel;
     private int? _encodedSixelHeight;
     private SixelEncoder? _preparedSixelEncoder;
@@ -135,9 +154,21 @@ public partial class ImageView
             return null;
         }
 
+        bool usePrescaledKitty = false;
+
+        if (useKitty && resolution is { Width: > 0, Height: > 0 } kittyCellSize && !IgnorePrescaledKittyGraphics)
+        {
+            Size fittedSize = ComputeScaledSize (visibleSource, targetSize, allowUpscale, preserveAspectRatio);
+
+            // Kitty's cell-sized placements would round up a partial cell and can stretch the image.
+            usePrescaledKitty = fittedSize.Width % kittyCellSize.Width != 0
+                                || fittedSize.Height % kittyCellSize.Height != 0;
+        }
+
         RenderKey key = new (_imageVersion,
                              useRasterGraphics,
                              useKitty,
+                             usePrescaledKitty,
                              targetSize,
                              resolution,
                              maxColors,
@@ -209,7 +240,7 @@ public partial class ImageView
 
         if (request.Key.UseKitty)
         {
-            encodedKitty = new KittyGraphicsEncoder ().EncodeKitty (scaledImage, cellSize.Width, cellSize.Height, request.KittyImageId);
+            encodedKitty = new KittyGraphicsEncoder ().EncodeNativeSize (scaledImage, request.KittyImageId);
         }
         else
         {
@@ -383,6 +414,7 @@ public partial class ImageView
     private readonly record struct RenderKey (int ImageVersion,
                                               bool UseRasterGraphics,
                                               bool UseKitty,
+                                              bool UsePrescaledKitty,
                                               Size TargetSize,
                                               Size? Resolution,
                                               int? MaxColors,

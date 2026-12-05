@@ -6,9 +6,61 @@ public partial class ImageView
     {
         Size size = ComputeScaledSize (visibleSource, targetSize, allowUpscale, preserveAspectRatio);
         Color [,] scaledImage = new Color [size.Width, size.Height];
-        ScaleVisibleNearestNeighbor (source, scaledImage, visibleSource);
+        if (preserveAspectRatio && (size.Width < visibleSource.Width || size.Height < visibleSource.Height))
+        {
+            ScaleVisibleByArea (source, scaledImage, visibleSource);
+        }
+        else
+        {
+            ScaleVisibleNearestNeighbor (source, scaledImage, visibleSource);
+        }
 
         return scaledImage;
+    }
+
+    // Sample the whole pixel footprint so thin features contribute even between sample centers.
+    internal static void ScaleVisibleByArea (Color [,] source, Color [,] destination, RectangleF visibleSource)
+    {
+        int width = destination.GetLength (0);
+        int height = destination.GetLength (1);
+        double stepX = visibleSource.Width / (double)width;
+        double stepY = visibleSource.Height / (double)height;
+
+        for (int y = 0; y < height; y++)
+        {
+            double top = visibleSource.Y + y * stepY;
+            double bottom = Math.Min (top + stepY, source.GetLength (1));
+
+            for (int x = 0; x < width; x++)
+            {
+                double left = visibleSource.X + x * stepX;
+                double right = Math.Min (left + stepX, source.GetLength (0));
+                double red = 0, green = 0, blue = 0, alpha = 0;
+
+                for (int sy = (int)top; sy < bottom; sy++)
+                {
+                    double rowWeight = Math.Min (bottom, sy + 1) - Math.Max (top, sy);
+
+                    for (int sx = (int)left; sx < right; sx++)
+                    {
+                        Color pixel = source [sx, sy];
+                        double weight = rowWeight * (Math.Min (right, sx + 1) - Math.Max (left, sx)) * pixel.A;
+                        red += pixel.R * weight;
+                        green += pixel.G * weight;
+                        blue += pixel.B * weight;
+                        alpha += weight;
+                    }
+                }
+
+                if (alpha > 0)
+                {
+                    destination [x, y] = new Color ((int)Math.Round (red / alpha),
+                                                     (int)Math.Round (green / alpha),
+                                                     (int)Math.Round (blue / alpha),
+                                                     (int)Math.Round (alpha / (stepX * stepY)));
+                }
+            }
+        }
     }
 
     // The pixel size a visible source region scales to for the given target — the aspect-ratio-preserving fit
