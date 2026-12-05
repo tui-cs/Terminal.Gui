@@ -76,6 +76,9 @@ public class RasterImageCommand
     // Sixel pixels can end inside a cell. The output needs the cell size to clear that edge.
     internal Size? SixelCellPixelSize { get; set; }
 
+    // Used to crop a pre-scaled Kitty image at cell boundaries while preserving its native pixel size.
+    internal Size? KittyNativeCellPixelSize { get; set; }
+
     /// <summary>
     ///     Gets or sets whether the image needs to be emitted during the next driver write.
     /// </summary>

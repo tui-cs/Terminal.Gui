@@ -1225,12 +1225,10 @@ public abstract class OutputBase
     private static bool IsRasterOwnedBlankCell (Cell cell) =>
         IsBlankCell (cell) && (cell.Attribute is not { } attribute || attribute.Background.A == 0);
 
-    // Emits Kitty delete sequences for images that were placed on the previous Write but are no
-    // longer in the buffer, dropping their tracking entries. Entries for images still present are
-    // left untouched — their placements persist on screen and are managed by RenderRasterImages.
+    // Retire Kitty placements when an image disappears or changes placement mode.
     private void EmitVanishedKittyDeletes (IOutputBuffer buffer)
     {
-        HashSet<string> currentIds = [];
+        Dictionary<string, bool> currentSourceCrop = [];
 
         foreach (RasterImageCommand command in buffer.GetRasterImages ())
         {
@@ -1239,14 +1237,14 @@ public abstract class OutputBase
                 continue;
             }
 
-            currentIds.Add (command.Id);
+            currentSourceCrop [command.Id] = command.SourceRect is not null;
         }
 
         List<string> vanished = [];
 
         foreach ((string id, List<int> placedImageIds) in _placedKittyImageIds)
         {
-            if (currentIds.Contains (id))
+            if (currentSourceCrop.TryGetValue (id, out bool usesSourceCrop) && !usesSourceCrop)
             {
                 continue;
             }
@@ -1267,7 +1265,7 @@ public abstract class OutputBase
 
         foreach ((string id, Color [,] _) in _kittyTransmittedImage)
         {
-            if (currentIds.Contains (id))
+            if (currentSourceCrop.TryGetValue (id, out bool usesSourceCrop) && usesSourceCrop)
             {
                 continue;
             }
@@ -1359,14 +1357,14 @@ public abstract class OutputBase
 
             foreach (Rectangle visibleCells in visibleRects)
             {
-                Size? sixelCellPixels = UseKittyGraphics ? null : command.SixelCellPixelSize;
+                Size? cellPixelSize = UseKittyGraphics ? command.KittyNativeCellPixelSize : command.SixelCellPixelSize;
 
-                if (!TryCropRasterImagePixels (command.Pixels!, command.DestinationCells, visibleCells, sixelCellPixels, out Color [,] pixels))
+                if (!TryCropRasterImagePixels (command.Pixels!, command.DestinationCells, visibleCells, cellPixelSize, out Color [,] pixels))
                 {
                     continue;
                 }
 
-                if (sixelCellPixels is { Width: > 0, Height: > 0 } cellPixels)
+                if (!UseKittyGraphics && cellPixelSize is { Width: > 0, Height: > 0 } cellPixels)
                 {
                     int? cachedHeight = visibleCells == command.DestinationCells && command.EncodedSixel is not null ? command.EncodedSixelHeight : null;
                     SixelEncoder? encoder = command.PreparedSixelEncoder ?? command.Encoder;
@@ -1596,9 +1594,9 @@ public abstract class OutputBase
 
             foreach (Rectangle visibleCells in GetVisibleRasterCellRectangles (command))
             {
-                Size? sixelCellPixels = UseKittyGraphics ? null : command.SixelCellPixelSize;
+                Size? cellPixelSize = UseKittyGraphics ? command.KittyNativeCellPixelSize : command.SixelCellPixelSize;
 
-                if (!TryCropRasterImagePixels (sourcePixels, command.DestinationCells, visibleCells, sixelCellPixels, out Color [,] pixels))
+                if (!TryCropRasterImagePixels (sourcePixels, command.DestinationCells, visibleCells, cellPixelSize, out Color [,] pixels))
                 {
                     continue;
                 }
@@ -1637,7 +1635,9 @@ public abstract class OutputBase
 
         KittyGraphicsEncoder encoder = new ();
 
-        return encoder.EncodeKitty (pixels, visibleCells.Width, visibleCells.Height, imageId);
+        return command.KittyNativeCellPixelSize is not null
+                   ? encoder.EncodeNativeSize (pixels, imageId)
+                   : encoder.EncodeKitty (pixels, visibleCells.Width, visibleCells.Height, imageId);
     }
 
     private static string GetRasterImageSixelData (RasterImageCommand command, Rectangle visibleCells, Color [,] pixels)

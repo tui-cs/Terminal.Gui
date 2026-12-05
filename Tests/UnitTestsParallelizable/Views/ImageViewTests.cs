@@ -1620,6 +1620,153 @@ public class ImageViewTests
 
     #region Resolution Selection Consistency
 
+    // Codex - GPT-6
+    [Theory]
+    [InlineData (false)]
+    [InlineData (true)]
+    public void RasterDownscale_PreservesThinEdgesAtNativePixelSize (bool useKitty)
+    {
+        using IApplication app = Application.Create ();
+        app.Init (DriverRegistry.Names.ANSI);
+        DriverImpl driver = (DriverImpl)app.Driver!;
+        driver.SetSixelSupport (new () { IsSupported = true, Resolution = new Size (8, 16) });
+        driver.SetKittyGraphicsSupport (new () { IsSupported = useKitty, Resolution = new Size (8, 16) });
+
+        using Runnable runnable = new ();
+        runnable.Width = 40;
+        runnable.Height = 10;
+        ImageView imageView = new ()
+        {
+            Width = 40,
+            Height = 8,
+            Image = UICatalog.Scenarios.ImagesTestCard.Create (512, 320)
+        };
+        runnable.Add (imageView);
+        app.Begin (runnable);
+        app.LayoutAndDraw ();
+
+        RasterImageCommand command = Assert.Single (driver.GetOutputBuffer ().GetRasterImages ());
+        Assert.Null (command.SourceRect);
+        Color [,] pixels = Assert.IsType<Color [,]> (command.Pixels);
+        Assert.Equal (204, pixels.GetLength (0));
+        Assert.Equal (128, pixels.GetLength (1));
+        Assert.True (pixels [56, 61].B > 60);
+        Assert.True (pixels [148, 61].B > 60);
+        Assert.True (pixels [100, 43].B > 60);
+        Assert.True (pixels [100, 84].B > 60);
+
+        string ansi = driver.ToAnsi ();
+        Assert.Contains (useKitty ? "s=204,v=128,z=-1" : "\"1;1;204;128", ansi);
+
+    }
+
+    // Codex - GPT-6
+    [Theory]
+    [InlineData (10, 20, 40, 512, 320, 256, 160, true)]
+    [InlineData (8, 16, 40, 512, 320, 204, 128, true)]
+    [InlineData (8, 16, 8, 320, 512, 64, 102, true)]
+    [InlineData (8, 16, 40, 320, 320, 128, 128, false)]
+    public void KittyRendering_TogglingExactSizingControlsPartialCellPlacement (int cellWidth,
+                                                                 int cellHeight,
+                                                                 int viewportWidth,
+                                                                 int sourceWidth,
+                                                                 int sourceHeight,
+                                                                 int expectedWidth,
+                                                                 int expectedHeight,
+                                                                 bool needsNativeSize)
+    {
+        using IApplication app = Application.Create ();
+        app.Init (DriverRegistry.Names.ANSI);
+        DriverImpl driver = (DriverImpl)app.Driver!;
+        driver.SetKittyGraphicsSupport (new () { IsSupported = true, Resolution = new Size (cellWidth, cellHeight) });
+
+        using Runnable runnable = new ();
+        runnable.Width = 40;
+        runnable.Height = 10;
+        ImageView imageView = new ()
+        {
+            Width = viewportWidth,
+            Height = 8,
+            Image = new Color [sourceWidth, sourceHeight]
+        };
+        runnable.Add (imageView);
+        app.Begin (runnable);
+
+        Rectangle? footprint = null;
+        foreach (bool ignorePrescaling in new [] { false, true, false })
+        {
+            imageView.IgnorePrescaledKittyGraphics = ignorePrescaling;
+            app.LayoutAndDraw ();
+            RasterImageCommand command = Assert.Single (driver.GetOutputBuffer ().GetRasterImages ());
+            footprint ??= command.DestinationCells;
+            Assert.Equal (footprint.Value, command.DestinationCells);
+
+            if (ignorePrescaling || !needsNativeSize)
+            {
+                Assert.NotNull (command.SourceRect);
+                Assert.Equal ((expectedWidth + cellWidth - 1) / cellWidth, command.DestinationCells.Width);
+                Assert.Equal ((expectedHeight + cellHeight - 1) / cellHeight, command.DestinationCells.Height);
+                continue;
+            }
+
+            Assert.Null (command.SourceRect);
+            Assert.Contains ($"s={expectedWidth},v={expectedHeight},z=-1", driver.ToAnsi ());
+        }
+    }
+
+    // Codex - GPT-6
+    [Fact]
+    public void ScaleVisibleByArea_IgnoresRgbOfTransparentPixels ()
+    {
+        Color [,] source = { { new Color (255, 0, 0, 0) }, { new Color (0, 0, 255) } };
+        Color [,] scaled = new Color [1, 1];
+
+        ImageView.ScaleVisibleByArea (source, scaled, new RectangleF (0, 0, 2, 1));
+
+        Assert.Equal (new Color (0, 0, 255, 128), scaled [0, 0]);
+    }
+
+    // Codex - GPT-6
+    [Fact]
+    public void RasterRendering_SwitchingProtocolsWithSameCellSize_KeepsImageFootprint ()
+    {
+        using IApplication app = Application.Create ();
+        app.Init (DriverRegistry.Names.ANSI);
+        DriverImpl driver = (DriverImpl)app.Driver!;
+        driver.SetKittyGraphicsSupport (new () { IsSupported = true, Resolution = new Size (10, 20) });
+        driver.SetSixelSupport (new () { IsSupported = true, Resolution = new Size (10, 20) });
+
+        using Runnable runnable = new ();
+        runnable.Width = 40;
+        runnable.Height = 10;
+        ImageView imageView = new ()
+        {
+            Width = 40,
+            Height = 8,
+            Image = CreateCoordinateImage (512, 320)
+        };
+        runnable.Add (imageView);
+        app.Begin (runnable);
+        app.LayoutAndDraw ();
+
+        IOutputBuffer buffer = driver.GetOutputBuffer ();
+        RasterImageCommand kitty = Assert.Single (buffer.GetRasterImages ());
+        Assert.Null (kitty.SourceRect);
+        Assert.Contains ("s=256,v=160,z=-1", driver.ToAnsi ());
+        Assert.Contains ("\u001b_G", driver.ToAnsi ());
+
+        driver.GetOutput ().UseKittyGraphics = false;
+        imageView.SetNeedsDraw ();
+        app.LayoutAndDraw ();
+
+        RasterImageCommand sixel = Assert.Single (buffer.GetRasterImages ());
+        Assert.Null (sixel.SourceRect);
+        Assert.Equal (kitty.DestinationCells, sixel.DestinationCells);
+        Assert.Equal (256, sixel.Pixels!.GetLength (0));
+        Assert.Equal (160, sixel.Pixels.GetLength (1));
+        Assert.Contains ("\u001bP", driver.ToAnsi ());
+    }
+
     // Copilot - Claude Sonnet 4.6
     // When both Sixel and Kitty are available, ViewportToScreenInPixels must use the Kitty
     // resolution (Kitty is the preferred protocol). Using the Sixel resolution for sizing
