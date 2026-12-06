@@ -154,7 +154,7 @@ jobs:
         retention-days: 7
 
     - name: Publish tagged Terminal.Gui symbols to NuGet.org
-      if: steps.tagged-package.outputs.status == '201' || steps.tagged-package.outputs.status == '202'
+      if: steps.tagged-package.outputs.status == '201' || steps.tagged-package.outputs.status == '202' || steps.tagged-package.outputs.status == '409'
       env:
         NUGET_API_KEY: ${{ steps.nuget-credential.outputs.api-key }}
         TG_VERSION: ${{ steps.gitversion.outputs.SemVer }}
