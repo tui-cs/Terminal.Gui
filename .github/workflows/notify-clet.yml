@@ -1,14 +1,9 @@
 name: Notify clet
 
-# Notifies tui-cs/clet after a successful Terminal.Gui release-tag publish.
-# Develop prereleases publish to NuGet without notifying clet.
-# See tui-cs/clet#30 and tui-cs/clet D-020 for context.
-#
-# Design notes:
-#   - The version comes from the `published-version` artifact uploaded by
-#     publish.yml. This is deterministic — no NuGet search-API race.
-#   - We then request the exact .nupkg from NuGet's flat container until
-#     it is downloadable.
+# Only a successful tagged publish with a new primary NuGet upload can notify clet.
+# Use the artifact from that publish attempt and wait for its exact version.
+# For recovery, verify clet did not start, then run its Release workflow
+# on main with the original artifact's tg_version (the version field).
 
 on:
   workflow_run:
@@ -22,26 +17,37 @@ permissions:
 jobs:
   notify-clet:
     runs-on: ubuntu-latest
-    if: ${{ github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch != 'develop' }}
+    if: ${{ github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch != 'develop' && github.run_attempt == '1' }}
     steps:
-      - name: Download published-version artifact
+      - name: Download Terminal.Gui publish result
         uses: actions/download-artifact@v8
         with:
-          name: published-version
+          name: terminal-gui-publish-result-${{ github.event.workflow_run.run_attempt }}
           run-id: ${{ github.event.workflow_run.id }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Determine published version
+      - name: Verify new tagged NuGet upload
         id: version
         run: |
-          TG_VER=$(cat version.txt | tr -d '[:space:]')
-          if [ -z "$TG_VER" ]; then
-            echo "::error::Empty version.txt from upstream publish workflow"
-            exit 1
-          fi
-          echo "tg_version=$TG_VER" >> "$GITHUB_OUTPUT"
+          node <<'NODE'
+          const fs = require('node:fs');
+          const { ref, version, status } = JSON.parse(fs.readFileSync('publish-result.json', 'utf8'));
+          const taggedRef = /^refs\/tags\/v[^\s\p{Cc}]*$/u;
+          const semVer = /^[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
+          if (typeof ref !== 'string' || !taggedRef.test(ref) ||
+              typeof version !== 'string' || !semVer.test(version) ||
+              ![201, 202, 409].includes(status)) {
+            throw new Error('Invalid Terminal.Gui publish evidence');
+          }
+          if (status === 409) {
+            console.log('NuGet already had this version. Skipping clet notification.');
+          } else {
+            fs.appendFileSync(process.env.GITHUB_OUTPUT, `tg_version=${version}\n`);
+          }
+          NODE
 
       - name: Wait for the NuGet package to become downloadable
+        if: steps.version.outputs.tg_version != ''
         env:
           TG_VERSION: ${{ steps.version.outputs.tg_version }}
         run: |
@@ -78,6 +84,7 @@ jobs:
           exit 1
 
       - name: Create clet dispatch token
+        if: steps.version.outputs.tg_version != ''
         id: clet-dispatch-token
         uses: actions/create-github-app-token@v3
         with:
@@ -88,6 +95,7 @@ jobs:
           permission-contents: write
 
       - name: Dispatch to tui-cs/clet
+        if: steps.version.outputs.tg_version != ''
         uses: peter-evans/repository-dispatch@v4
         with:
           token: ${{ steps.clet-dispatch-token.outputs.token }}
