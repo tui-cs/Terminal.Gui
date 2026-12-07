@@ -19,12 +19,14 @@ public partial class TextField
     }
 
     private bool _isDrawing;
-    private TextDirection _lastDrawDirection;
+    private (TextDirection Direction, bool Automatic) _lastDrawDirection;
 
     private bool IsVerticalText => TextFormatter.IsVerticalDirection (TextDirection);
     private bool HasReverseTextDirection => RightToLeftText.IsReverseDirection (TextDirection);
     private bool UsesDirectionalLayout => IsVerticalText || HasReverseTextDirection
                                           || (UsesAutomaticTextDirection && RightToLeftText.ContainsRightToLeftText (Text));
+    private bool UsesMixedLtrCaret => UsesAutomaticTextDirection && !HasReverseTextDirection
+                                      && RightToLeftText.ContainsRightToLeftText (Text);
     private int TextAxisLength => IsVerticalText ? Viewport.Height : Viewport.Width;
 
     private Point GetTextAxisPoint (int position) => IsVerticalText ? new Point (0, position) : new Point (position, 0);
@@ -54,7 +56,12 @@ public partial class TextField
         bool reverse = HasReverseTextDirection;
         offset = reverse ? remaining : 0;
 
-        return RightToLeftText.GetVisualOrder (_text, start, end - start, reverse);
+        if (reverse || UsesAutomaticTextDirection)
+        {
+            return RightToLeftText.GetVisualOrder (_text, start, end - start, reverse);
+        }
+
+        return [.. Enumerable.Range (start, end - start).Select (index => (index, false))];
     }
 
     /// <inheritdoc/>
@@ -74,9 +81,11 @@ public partial class TextField
 
         bool directional = UsesDirectionalLayout;
 
-        if (_lastDrawDirection != TextDirection)
+        (TextDirection Direction, bool Automatic) direction = (TextDirection, UsesAutomaticTextDirection);
+
+        if (_lastDrawDirection != direction)
         {
-            _lastDrawDirection = TextDirection;
+            _lastDrawDirection = direction;
             UpdateCursor ();
         }
 

@@ -544,6 +544,7 @@ public class TextFieldTests (ITestOutputHelper output) : TestDriverBase
         if (vertical)
         {
             field.TextDirection = TextDirection.TopBottom_LeftRight;
+            field.UseAutomaticTextDirection ();
         }
 
         field.Text = "Aאב";
@@ -624,13 +625,15 @@ public class TextFieldTests (ITestOutputHelper output) : TestDriverBase
 
         if (vertical)
         {
-            field.TextDirection = TextDirection.BottomTop_LeftRight;
+            field.TextDirection = TextDirection.TopBottom_LeftRight;
+            field.UseAutomaticTextDirection ();
         }
 
         field.Text = text;
         field.Layout ();
         field.SetFocus ();
         field.Draw ();
+        Assert.Equal (vertical ? TextDirection.BottomTop_LeftRight : TextDirection.RightLeft_TopBottom, field.TextDirection);
         Key backward = vertical ? Key.CursorUp : Key.CursorLeft;
         Key forward = vertical ? Key.CursorDown : Key.CursorRight;
 
@@ -659,6 +662,71 @@ public class TextFieldTests (ITestOutputHelper output) : TestDriverBase
             Assert.Equal (index, field.InsertionPoint);
             Point cursor = Assert.IsType<Point> (field.Cursor.Position);
             Assert.Equal (text [index].ToString (), driver.Contents! [cursor.Y, cursor.X].Grapheme);
+        }
+    }
+
+    [Theory]
+    [InlineData (false)]
+    [InlineData (true)]
+    public void AutomaticLtrMixedText_ArrowsFollowGraphemeOrderAndUseTrailingEdges (bool vertical)
+    {
+        const string text = "ABC אבג 123 😀 👩‍💻";
+        IDriver driver = CreateTestDriver ();
+        using TextField field = new ();
+        field.Driver = driver;
+        field.Width = 20;
+        field.Height = vertical ? 20 : 1;
+        field.TextDirection = vertical ? TextDirection.TopBottom_LeftRight : TextDirection.LeftRight_TopBottom;
+        field.UseAutomaticTextDirection ();
+        field.Text = text;
+        field.Layout ();
+        field.SetFocus ();
+        field.Draw ();
+        Key forward = vertical ? Key.CursorDown : Key.CursorRight;
+        Key backward = vertical ? Key.CursorUp : Key.CursorLeft;
+        // After ABC and the space, the caret follows alef, bet and gimel along
+        // their left (or top) edges, then follows the digits and emoji along
+        // their right (or bottom) edges.
+        (int Index, int Cell) [] stops =
+        [
+            (0, 0), (1, 1), (2, 2), (3, 3), (4, 4), (5, 10), (6, 9), (7, 8),
+            (9, 5), (10, 6), (11, 7), (12, 12),
+            (13, vertical ? 13 : 14), (14, vertical ? 14 : 15), (15, vertical ? 15 : 17)
+        ];
+
+        Assert.Equal ("א", (vertical ? driver.Contents! [10, 0] : driver.Contents! [0, 10]).Grapheme);
+        Assert.Equal ("1", (vertical ? driver.Contents! [4, 0] : driver.Contents! [0, 4]).Grapheme);
+        Assert.True (field.NewKeyDownEvent (Key.Home));
+        AssertStop (stops [0]);
+
+        foreach ((int Index, int Cell) stop in stops.Skip (1))
+        {
+            Assert.True (field.NewKeyDownEvent (forward));
+            AssertStop (stop);
+        }
+
+        field.NewKeyDownEvent (forward);
+        AssertStop (stops [^1]);
+
+        foreach ((int Index, int Cell) stop in stops.Reverse ().Skip (1))
+        {
+            Assert.True (field.NewKeyDownEvent (backward));
+            AssertStop (stop);
+        }
+
+        field.NewKeyDownEvent (backward);
+        AssertStop (stops [0]);
+        Assert.Equal (text, field.Text);
+
+        field.InsertionPoint = 7;
+        Assert.True (field.NewKeyDownEvent (forward.WithShift));
+        AssertStop ((8, 7));
+        Assert.Equal (" ", field.SelectedText);
+
+        void AssertStop ((int Index, int Cell) stop)
+        {
+            Assert.Equal (stop.Index, field.InsertionPoint);
+            Assert.Equal (vertical ? new Point (0, stop.Cell) : new Point (stop.Cell, 0), field.Cursor.Position);
         }
     }
 

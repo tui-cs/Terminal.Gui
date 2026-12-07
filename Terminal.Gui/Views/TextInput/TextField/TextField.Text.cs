@@ -593,6 +593,12 @@ public partial class TextField
         List<int> widths = GetTextAxisWidths ();
         int offset = TextModel.GetColumnWidthsBeforeStart (widths, ScrollOffset, out _, out int first);
         int caretIndex = Math.Min (InsertionPoint, widths.Count - 1);
+
+        if (UsesMixedLtrCaret && _caretAfterPreviousGrapheme && InsertionPoint > 0)
+        {
+            caretIndex = InsertionPoint - 1;
+        }
+
         int occupied = 0;
 
         if (caretIndex < first)
@@ -730,6 +736,7 @@ public partial class TextField
             bool afterPrevious = InsertionPoint > start && (_caretAfterPreviousGrapheme || InsertionPoint == _text.Count);
             int cursorIndex = afterPrevious ? InsertionPoint - 1 : Math.Max (InsertionPoint, start);
             int position = column;
+            bool useBoundary = UsesMixedLtrCaret;
 
             foreach ((int index, bool isRtl) in visualOrder)
             {
@@ -737,11 +744,13 @@ public partial class TextField
 
                 if (index == cursorIndex)
                 {
-                    // A terminal cursor occupies a cell. In an RTL run, use the cell directly
-                    // before the logical boundary in screen coordinates.
-                    position = isRtl
-                                   ? (afterPrevious ? column : nextColumn) - 1
-                                   : afterPrevious ? nextColumn : column;
+                    position = afterPrevious != isRtl ? nextColumn : column;
+
+                    // Reverse layouts put the cursor on the cell before the RTL boundary.
+                    if (isRtl && !useBoundary)
+                    {
+                        position--;
+                    }
                     break;
                 }
 

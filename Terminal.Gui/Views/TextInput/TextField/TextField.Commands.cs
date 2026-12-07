@@ -364,20 +364,13 @@ public partial class TextField
     /// <returns></returns>
     private bool Move (int distance)
     {
-        int oldCursorPosition = _insertionPoint;
         bool hadSelection = _selectedText is { Length: > 0 };
-
-        _insertionPoint = Math.Min (_text.Count, Math.Max (0, _insertionPoint + distance));
-        if (_insertionPoint != oldCursorPosition)
-        {
-            // Reverse layouts use the next grapheme as the caret stop in either arrow direction.
-            _caretAfterPreviousGrapheme = distance > 0 && !HasReverseTextDirection;
-        }
+        bool moved = MoveCaret (distance, skipSharedSpace: true);
 
         ClearAllSelection ();
         Adjust ();
 
-        return _insertionPoint != oldCursorPosition || hadSelection;
+        return moved || hadSelection;
     }
 
     private bool MoveLeft () => Move (-1);
@@ -391,15 +384,61 @@ public partial class TextField
     private bool ExtendSelection (int distance)
     {
         int previous = _insertionPoint;
-        _insertionPoint = Math.Clamp (previous + distance, 0, _text.Count);
-
-        if (_insertionPoint != previous)
+        if (MoveCaret (distance))
         {
-            _caretAfterPreviousGrapheme = distance > 0 && !HasReverseTextDirection;
             PrepareSelection (previous, _insertionPoint - previous);
         }
 
         return true;
+    }
+
+    private bool MoveCaret (int distance, bool skipSharedSpace = false)
+    {
+        int previous = _insertionPoint;
+        int next = Math.Clamp (previous + distance, 0, _text.Count);
+
+        if (next == previous)
+        {
+            return false;
+        }
+
+        bool mixedLtr = UsesMixedLtrCaret;
+
+        if (mixedLtr && skipSharedSpace && IsSharedSpaceCaretStop (next))
+        {
+            next += distance;
+        }
+
+        _insertionPoint = next;
+
+        // Automatic mixed LTR text uses the trailing edge of the preceding logical grapheme.
+        _caretAfterPreviousGrapheme = next > 0 && (mixedLtr || (distance > 0 && !HasReverseTextDirection));
+
+        return true;
+    }
+
+    private bool IsSharedSpaceCaretStop (int insertionPoint)
+    {
+        int space = insertionPoint - 1;
+
+        if (space < 0 || insertionPoint >= _text.Count || !string.IsNullOrWhiteSpace (_text [space]))
+        {
+            return false;
+        }
+
+        (int Index, bool RightToLeft) [] order = RightToLeftText.GetVisualOrder (_text, 0, _text.Count, false);
+        int visualSpace = Array.IndexOf (order, (space, true));
+
+        if (visualSpace <= 0)
+        {
+            return false;
+        }
+
+        // The left edge of an RTL separator can coincide with the right edge
+        // of a later LTR run, such as the number that follows it in input order.
+        (int index, bool rtl) = order [visualSpace - 1];
+
+        return !rtl && index > space;
     }
 
     private bool MoveWordLeft ()

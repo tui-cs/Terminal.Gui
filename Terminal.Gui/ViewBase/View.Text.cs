@@ -303,6 +303,13 @@ public partial class View // Text Property APIs
         }
     }
 
+    internal void UseAutomaticTextDirection ()
+    {
+        _automaticTextDirection = TextFormatter.Direction;
+        RefreshAutomaticTextDirection (TextDirectionHelper.GetDefaultTextDirection ());
+        SetNeedsDraw ();
+    }
+
     internal void RefreshAutomaticTextDirection (TextDirection direction, bool includeSubViews = false)
     {
         _keyboardTextDirection = direction;
@@ -335,7 +342,17 @@ public partial class View // Text Property APIs
             return;
         }
 
-        TextDirection direction = RightToLeftText.GetAutomaticDirection (_text, _keyboardTextDirection);
+        bool reverse = RightToLeftText.GetAutomaticDirection (_text, _keyboardTextDirection) == TextDirection.RightLeft_TopBottom;
+        TextDirection direction = TextFormatter.Direction switch
+        {
+            TextDirection.TopBottom_LeftRight or TextDirection.BottomTop_LeftRight =>
+                reverse ? TextDirection.BottomTop_LeftRight : TextDirection.TopBottom_LeftRight,
+            TextDirection.TopBottom_RightLeft or TextDirection.BottomTop_RightLeft =>
+                reverse ? TextDirection.BottomTop_RightLeft : TextDirection.TopBottom_RightLeft,
+            TextDirection.LeftRight_BottomTop or TextDirection.RightLeft_BottomTop =>
+                reverse ? TextDirection.RightLeft_BottomTop : TextDirection.LeftRight_BottomTop,
+            _ => reverse ? TextDirection.RightLeft_TopBottom : TextDirection.LeftRight_TopBottom
+        };
         _automaticTextDirection = direction;
         TextFormatter.Direction = direction;
         TextFormatter.UseAutomaticDirection = true;
