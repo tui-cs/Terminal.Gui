@@ -131,7 +131,7 @@ To define application key handling logic for an entire application in cases wher
 
 ## TextField navigation in directional text
 
-Left and Right move backward and forward by one grapheme in input order. For vertical <xref:Terminal.Gui.Views.TextField> text, Up and Down provide the same movement. Hold Shift to extend the selection.
+Left and Right move backward and forward by one grapheme in input order. For vertical <xref:Terminal.Gui.Views.TextField> text, Up and Down provide the same movement. To extend the selection, hold Shift with an arrow key, Home, or End. The field scrolls to keep the selection endpoint visible.
 
 The visible caret follows the run's direction. Forward moves right in an LTR horizontal run and left in an RTL horizontal run. In vertical text it moves down or up, respectively. At a mixed-direction boundary the caret may jump to the next run's visual position. In `مرحبا123 بالعالم`, forward navigation crosses `1`, `2`, `3`, then the space, and backward navigation crosses those stops in reverse order. [View text direction](View.md#text-direction)
 

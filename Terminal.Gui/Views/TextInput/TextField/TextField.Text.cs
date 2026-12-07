@@ -1,4 +1,4 @@
-﻿using System.Globalization;
+using System.Globalization;
 using Terminal.Gui.Drawing;
 
 namespace Terminal.Gui.Views;
@@ -532,11 +532,9 @@ public partial class TextField
     /// </remarks>
     private void Adjust ()
     {
-        if (IsVerticalText)
+        if (UsesDirectionalLayout && TextAxisLength > 0)
         {
-            int height = Math.Max (1, Viewport.Height);
-            ScrollOffset = Math.Clamp (ScrollOffset, Math.Max (0, InsertionPoint - height + 1), InsertionPoint);
-            SetNeedsDraw ();
+            AdjustDirectionalScrollOffset ();
             UpdateCursor ();
 
             return;
@@ -588,6 +586,43 @@ public partial class TextField
             SetNeedsDraw ();
         }
         UpdateCursor ();
+    }
+
+    private void AdjustDirectionalScrollOffset ()
+    {
+        List<int> widths = GetTextAxisWidths ();
+        int offset = TextModel.GetColumnWidthsBeforeStart (widths, ScrollOffset, out _, out int first);
+        int caretIndex = Math.Min (InsertionPoint, widths.Count - 1);
+        int occupied = 0;
+
+        if (caretIndex < first)
+        {
+            while (first > caretIndex && first > 0)
+            {
+                offset -= widths [--first];
+            }
+        }
+        else
+        {
+            for (int index = first; index <= caretIndex; index++)
+            {
+                occupied += widths [index];
+            }
+
+            while (occupied > TextAxisLength && first < caretIndex)
+            {
+                occupied -= widths [first];
+                offset += widths [first++];
+            }
+        }
+
+        if (ScrollOffset == offset)
+        {
+            return;
+        }
+
+        ScrollOffset = offset;
+        SetNeedsDraw ();
     }
 
     private int _insertionPoint;
@@ -690,6 +725,7 @@ public partial class TextField
             List<int> widths = GetTextAxisWidths ();
             _ = TextModel.GetColumnWidthsBeforeStart (widths, ScrollOffset, out _, out int start);
             (int Index, bool RightToLeft) [] visualOrder = GetDirectionalLayout (widths, start, out int column);
+            int glyphStart = column;
             // At a run boundary the previous and next graphemes can have different screen positions.
             bool afterPrevious = InsertionPoint > start && (_caretAfterPreviousGrapheme || InsertionPoint == _text.Count);
             int cursorIndex = afterPrevious ? InsertionPoint - 1 : Math.Max (InsertionPoint, start);
@@ -712,7 +748,22 @@ public partial class TextField
                 column = nextColumn;
             }
 
-            Cursor = Cursor with { Position = ViewportToScreen (GetTextAxisPoint (Math.Clamp (position, 0, TextAxisLength - 1))) };
+            position = Math.Clamp (position, 0, TextAxisLength - 1);
+            foreach ((int index, bool _) in visualOrder)
+            {
+                int glyphEnd = glyphStart + widths [index];
+
+                if (position < glyphEnd)
+                {
+                    // A terminal cursor can occupy a wide glyph's first cell only.
+                    position = Math.Min (position, glyphStart);
+                    break;
+                }
+
+                glyphStart = glyphEnd;
+            }
+
+            Cursor = Cursor with { Position = ViewportToScreen (GetTextAxisPoint (position)) };
 
             return;
         }

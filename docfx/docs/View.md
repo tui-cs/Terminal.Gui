@@ -271,7 +271,9 @@ The eight <xref:Terminal.Gui.Text.TextDirection> values combine two axes. Horizo
 
 With the default alignment, forward text starts at the left or top edge, and reverse text starts at the right or bottom edge. When the View reorders runs, an LTR run such as `123` keeps its reading order within RTL text. Automatic LTR direction also reorders embedded RTL runs. A fixed horizontal LTR direction keeps the existing forward rendering order. Wrapping and clipping work on grapheme clusters, including combining sequences, wide characters, and ZWJ emoji. <xref:Terminal.Gui.ViewBase.View.Text> retains the input order.
 
-The renderer handles directional runs. Terminals determine glyph shaping and font coverage, including Arabic joining. For editable text, see [TextField](views.md#textfield) and [caret behavior](cursor.md#textfield-caret-position).
+The renderer handles directional runs and keeps digits in reading order within their surrounding context. This is a reduced bidirectional model. Paired-bracket resolution and glyph mirroring require additional processing. Arabic joining and glyph coverage depend on the terminal. For editable text, see [TextField](views.md#textfield) and [caret behavior](cursor.md#textfield-caret-position).
+
+On a reverse axis, a View places an LTR run such as `ABC` at the right or bottom edge with default alignment and preserves its letter order. Alignment controls placement of the formatted line. A standalone <xref:Terminal.Gui.Text.TextFormatter> retains its grapheme reversal behavior for the same direction.
 
 To display a vertical TextField, set an explicit vertical direction and give the field enough height for the visible graphemes. Set its width to at least two cells to display wide graphemes.
 

@@ -12,7 +12,20 @@ public partial class TextField
     {
         if (UsesDirectionalLayout)
         {
-            InsertionPoint = GetDirectionalInsertionIndex (GetMouseTextAxisPosition (mouse), _isButtonPressed);
+            int position = GetMouseTextAxisPosition (mouse);
+            if (_isButtonPressed && ScrollDirectionalSelection (position))
+            {
+                return InsertionPoint;
+            }
+
+            (int index, bool trailing) = GetDirectionalInsertionIndex (position, _isButtonPressed);
+            InsertionPoint = index;
+
+            if (trailing && InsertionPoint == index)
+            {
+                _caretAfterPreviousGrapheme = true;
+                UpdateCursor ();
+            }
 
             return InsertionPoint;
         }
@@ -100,12 +113,37 @@ public partial class TextField
 
     private int GetMouseTextAxisPosition (Mouse mouse) => IsVerticalText ? mouse.Position!.Value.Y : mouse.Position!.Value.X;
 
-    private int GetDirectionalInsertionIndex (int position, bool dragging)
+    private bool ScrollDirectionalSelection (int position)
+    {
+        int length = TextAxisLength;
+
+        if (length <= 0 || (position > 0 && position < length - 1))
+        {
+            return false;
+        }
+
+        List<int> widths = GetTextAxisWidths ();
+        _ = TextModel.GetColumnWidthsBeforeStart (widths, ScrollOffset, out _, out int start);
+        bool towardEnd = (position >= length - 1) != HasReverseTextDirection;
+        int end = start + GetDirectionalLayout (widths, start, out _).Length;
+
+        if (towardEnd ? end >= _text.Count : start == 0)
+        {
+            return false;
+        }
+
+        InsertionPoint = towardEnd ? end : start - 1;
+        Adjust ();
+
+        return true;
+    }
+
+    private (int Index, bool Trailing) GetDirectionalInsertionIndex (int position, bool dragging)
     {
         List<int> widths = GetTextAxisWidths ();
         _ = TextModel.GetColumnWidthsBeforeStart (widths, ScrollOffset, out _, out int start);
         (int Index, bool RightToLeft) [] visualOrder = GetDirectionalLayout (widths, start, out int column);
-        int insertionIndex = start;
+        (int Index, bool Trailing) insertion = (start, false);
         bool hit = false;
 
         foreach ((int index, bool rightToLeft) in visualOrder)
@@ -117,7 +155,7 @@ public partial class TextField
             if (dragging && index == _selectionAnchor
                          && (rightToLeft ? position == column - 1 : position == nextColumn))
             {
-                return index + 1;
+                return (index + 1, true);
             }
 
             if (!hit && position < nextColumn)
@@ -125,19 +163,19 @@ public partial class TextField
                 bool trailing = position < column
                                     ? rightToLeft
                                     : width > 1 && ((position - column >= (width + 1) / 2) != rightToLeft);
-                insertionIndex = index + (trailing ? 1 : 0);
+                insertion = (index + (trailing ? 1 : 0), trailing);
                 hit = true;
             }
 
             if (!hit)
             {
-                insertionIndex = index + (rightToLeft ? 0 : 1);
+                insertion = (index + (rightToLeft ? 0 : 1), !rightToLeft);
             }
 
             column = nextColumn;
         }
 
-        return insertionIndex;
+        return insertion;
     }
 
     private bool _isButtonPressed;
@@ -149,6 +187,18 @@ public partial class TextField
 
     /// <inheritdoc/>
     protected override bool OnMouseEvent (Mouse ev)
+    {
+        try
+        {
+            return HandleMouseEvent (ev);
+        }
+        finally
+        {
+            _selectingByMouse = false;
+        }
+    }
+
+    private bool HandleMouseEvent (Mouse ev)
     {
         if (ev is { IsPressed: false, IsReleased: false }
             && !ev.Flags.HasFlag (MouseFlags.PositionReport)
@@ -222,7 +272,7 @@ public partial class TextField
 
                 if (UsesDirectionalLayout)
                 {
-                    anchor = GetDirectionalInsertionIndex (_mousePressColumn - ScrollOffset, dragging: false);
+                    anchor = GetDirectionalInsertionIndex (_mousePressColumn - ScrollOffset, dragging: false).Index;
                 }
                 else
                 {

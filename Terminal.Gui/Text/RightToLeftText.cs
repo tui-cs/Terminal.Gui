@@ -52,56 +52,72 @@ internal static class RightToLeftText
     internal static (int Index, bool RightToLeft) [] GetVisualOrder (IReadOnlyList<string> graphemes, int start, int count, bool reverse)
     {
         (int Index, bool RightToLeft) [] visual = new (int, bool) [count];
-        int runStart = 0;
-        int neutralEnd = 0;
-        bool neutralIsRtl = reverse;
-        bool runIsRtl = reverse;
+        byte baseLevel = reverse ? (byte)1 : (byte)0;
+        byte [] levels = new byte [count];
+        bool precedingStrongRtl = reverse;
+        bool precedingContextRtl = reverse;
+        int neutralStart = 0;
 
-        // Place runs in base direction and reverse each run that flows against it.
         for (int index = 0; index < count; index++)
         {
-            bool? direction = GetDirection (graphemes [start + index]);
+            bool? direction = GetDirection (graphemes [start + index], out bool number);
 
-            if (direction is null && index >= neutralEnd)
+            if (direction is null)
             {
-                neutralEnd = index + 1;
-                bool? nextDirection = null;
-
-                while (neutralEnd < count && (nextDirection = GetDirection (graphemes [start + neutralEnd])) is null)
-                {
-                    neutralEnd++;
-                }
-
-                // Neutrals between matching directions join the run. At a boundary they follow the base direction.
-                neutralIsRtl = nextDirection == runIsRtl ? runIsRtl : reverse;
+                continue;
             }
 
-            bool isRtl = direction ?? neutralIsRtl;
+            // A number in RTL context keeps its own reading order, but joins that context for surrounding neutrals.
+            bool contextRtl = number ? precedingStrongRtl : direction.Value;
+            ResolveNeutrals (neutralStart, index, precedingContextRtl == contextRtl ? contextRtl : reverse);
+            levels [index] = direction.Value ? (byte)1 : contextRtl || reverse ? (byte)2 : (byte)0;
+            visual [index] = (start + index, direction.Value);
+            neutralStart = index + 1;
+            precedingContextRtl = contextRtl;
 
-            if (isRtl != runIsRtl)
+            if (!number)
             {
-                if (runIsRtl != reverse)
-                {
-                    Array.Reverse (visual, reverse ? count - index : runStart, index - runStart);
-                }
-
-                runStart = index;
-                runIsRtl = isRtl;
+                precedingStrongRtl = direction.Value;
             }
-
-            visual [reverse ? count - 1 - index : index] = (start + index, isRtl);
         }
 
-        if (runIsRtl != reverse)
+        ResolveNeutrals (neutralStart, count, reverse);
+
+        // Reverse from the highest level down so an embedded number keeps its left-to-right order.
+        for (byte level = 2; level > 0; level--)
         {
-            Array.Reverse (visual, reverse ? 0 : runStart, count - runStart);
+            int runStart = 0;
+
+            for (int index = 0; index <= count; index++)
+            {
+                if (index < count && levels [index] >= level)
+                {
+                    continue;
+                }
+
+                Array.Reverse (visual, runStart, index - runStart);
+                runStart = index + 1;
+            }
         }
 
         return visual;
+
+        void ResolveNeutrals (int first, int end, bool rightToLeft)
+        {
+            byte level = rightToLeft ? (byte)1 : (byte)(baseLevel * 2);
+
+            for (int index = first; index < end; index++)
+            {
+                levels [index] = level;
+                visual [index] = (start + index, rightToLeft);
+            }
+        }
     }
 
-    private static bool? GetDirection (string grapheme)
+    private static bool? GetDirection (string grapheme, out bool number)
     {
+        number = false;
+
         foreach (Rune rune in grapheme.EnumerateRunes ())
         {
             if (IsRightToLeft (rune))
@@ -109,10 +125,17 @@ internal static class RightToLeftText
                 return true;
             }
 
+            if (UnicodeLeftToRight.Contains (rune))
+            {
+                return false;
+            }
+
             UnicodeCategory category = Rune.GetUnicodeCategory (rune);
 
-            if (UnicodeLeftToRight.Contains (rune) || category is UnicodeCategory.DecimalDigitNumber or UnicodeCategory.LetterNumber or UnicodeCategory.OtherNumber)
+            if (category is UnicodeCategory.DecimalDigitNumber or UnicodeCategory.LetterNumber or UnicodeCategory.OtherNumber)
             {
+                number = true;
+
                 return false;
             }
         }
