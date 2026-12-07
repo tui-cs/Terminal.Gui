@@ -129,6 +129,12 @@ If a view is enabled, the `NewKeyDownEvent()` method will do the following:
 
 To define application key handling logic for an entire application in cases where the methods listed above are not suitable, use the `Application.KeyDown` event. 
 
+## TextField navigation in directional text
+
+Left and Right move backward and forward by one grapheme in input order. For vertical <xref:Terminal.Gui.Views.TextField> text, Up and Down provide the same movement. Hold Shift to extend the selection.
+
+The visible caret follows the run's direction. Forward moves right in an LTR horizontal run and left in an RTL horizontal run. In vertical text it moves down or up, respectively. At a mixed-direction boundary the caret may jump to the next run's visual position. In `مرحبا123 بالعالم`, forward navigation crosses `1`, `2`, `3`, then the space, and backward navigation crosses those stops in reverse order. [View text direction](View.md#text-direction)
+
 ## **Key Down/Up Events**
 
 *Terminal.Gui* supports both key down and key up events:

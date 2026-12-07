@@ -510,7 +510,7 @@ A tabbed container <xref:Terminal.Gui.ViewBase.View> that renders each SubView a
 
 ## [TextField](xref:Terminal.Gui.Views.TextField)
 
-Single-line text editor.
+Single-line text editor with horizontal and vertical text directions, bidirectional caret movement, and grapheme-aware selection.
 
 
 ![TextField](../images/views/TextField.gif)

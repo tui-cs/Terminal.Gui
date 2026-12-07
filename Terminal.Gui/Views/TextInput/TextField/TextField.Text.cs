@@ -597,14 +597,12 @@ public partial class TextField
     ///     Gets or sets the insertion point within the text, measured as a 0-based index into text elements.
     /// </summary>
     /// <value>
-    ///     The insertion point position, clamped to the range [0, Text.Length]. Position 0 is before the first character;
-    ///     position equal to the text length is after the last character.
+    ///     A position in the range from zero to the grapheme count, inclusive. Position zero is before the first
+    ///     grapheme. The grapheme count is the position after the last grapheme.
     /// </value>
     /// <remarks>
     ///     <para>
-    ///         This property provides access to the logical insertion point within the text. The value is automatically
-    ///         clamped to valid bounds: values less than 0 become 0, and values greater than the text length become
-    ///         the text length.
+    ///         The insertion point follows input order. Values outside the valid range are clamped to the nearest end.
     ///     </para>
     ///     <para>
     ///         <b>Relationship to <see cref="View.Cursor"/>:</b>
@@ -614,8 +612,8 @@ public partial class TextField
     ///             </item>
     ///             <item>
     ///                 <description>
-    ///                     <see cref="UpdateCursor"/>: Converts logical position to screen coordinates, accounting for
-    ///                     <see cref="ScrollOffset"/> and wide characters
+    ///                     <see cref="UpdateCursor"/> maps the logical index to a screen cell using the scroll offset,
+    ///                     grapheme widths, and the visual direction of each run.
     ///                 </description>
     ///             </item>
     ///         </list>

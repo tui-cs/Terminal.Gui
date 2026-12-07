@@ -282,8 +282,9 @@ public partial class View // Text Property APIs
     ///         Left-to-right runs retain their input order within the rendered text.
     ///     </para>
     ///     <para>
-    ///         Until this property is set, the first strong character determines the direction.
-    ///         Empty text and text without strong characters use the default input direction.
+    ///         Until this property is set, the first strong Unicode bidirectional character determines the direction.
+    ///         Empty text and text without strong characters follow the active Windows keyboard layout when available,
+    ///         or the thread culture fallback. On Windows, layout switches are applied on the next draw pass.
     ///     </para>
     ///     <para>
     ///         <see cref="View.Width"/> or <see cref="View.Height"/> are using <see cref="DimAutoStyle.Text"/>, the
