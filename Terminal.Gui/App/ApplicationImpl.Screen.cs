@@ -180,6 +180,8 @@ internal partial class ApplicationImpl
         }
     }
 
+    private TextDirection? _lastKeyboardTextDirection;
+
     private void LayoutAndDrawCore (bool forceRedraw, InlineOutputOperation? candidate)
     {
         Tracing.Trace.Draw ("ApplicationImpl", "Start", $"forceRedraw={forceRedraw}, Screen={Screen}, _inlineScreenSized={_inlineScreenSized}");
@@ -207,6 +209,26 @@ internal partial class ApplicationImpl
 
         // A session ended beneath the top stays on the stack without a runnable until the sessions above it end.
         List<View?> views = [.. SessionStack.Select (r => r.Runnable).OfType<View> ()];
+
+        if (TextDirectionHelper.CanReadKeyboardLayout)
+        {
+            TextDirection direction = TextDirectionHelper.GetDefaultTextDirection ();
+
+            if (_lastKeyboardTextDirection != direction)
+            {
+                _lastKeyboardTextDirection = direction;
+
+                foreach (View view in views.OfType<View> ())
+                {
+                    view.RefreshAutomaticTextDirection (direction, includeSubViews: true);
+                }
+
+                if (Popovers?.GetActivePopover () is View popover)
+                {
+                    popover.RefreshAutomaticTextDirection (direction, includeSubViews: true);
+                }
+            }
+        }
 
         if (Popovers?.GetActivePopover () is View { Visible: true, NeedsLayout: true } visiblePopoverNeedingLayout)
         {

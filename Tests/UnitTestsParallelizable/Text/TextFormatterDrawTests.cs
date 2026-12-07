@@ -8,6 +8,110 @@ namespace TextTests;
 
 public class TextFormatterDrawTests (ITestOutputHelper output) : TestDriverBase
 {
+    // Codex - GPT-6
+    [Theory]
+    [InlineData (TextDirection.LeftRight_TopBottom, "אב AB גד\nCD", "אב AB גד  \nCD        ")]
+    [InlineData (TextDirection.TopBottom_LeftRight, "אב AB גד\nCD", "אב AB גד  \nCD        ")]
+    [InlineData (TextDirection.RightLeft_TopBottom, "אב AB גד\nCD", "  דג AB בא\n        CD")]
+    [InlineData (TextDirection.TopBottom_RightLeft, "אב AB גד\nCD", "CD        \nאב AB גד  ")]
+    [InlineData (TextDirection.LeftRight_BottomTop, "אב AB גד\nCD", "CD        \nאב AB גד  ")]
+    [InlineData (TextDirection.BottomTop_LeftRight, "אב AB גד\nCD", "  דג AB בא\n        CD")]
+    [InlineData (TextDirection.RightLeft_BottomTop, "אב AB גד\nCD", "        CD\n  דג AB בא")]
+    [InlineData (TextDirection.BottomTop_RightLeft, "אב AB גד\nCD", "        CD\n  דג AB בא")]
+    [InlineData (TextDirection.RightLeft_TopBottom, "وس ١٢", "     ١٢ سو")]
+    [InlineData (TextDirection.BottomTop_LeftRight, "אַABב", "      בABאַ")]
+    [InlineData (TextDirection.LeftRight_TopBottom, "אבe\u0301界😀👩‍💻B\nCD", "אבé界 😀 👩‍💻 B\nCD        ")]
+    [InlineData (TextDirection.TopBottom_LeftRight, "אבe\u0301界😀👩‍💻B\nCD", "אבé界😀👩‍💻B   \nCD        ")]
+    [InlineData (TextDirection.RightLeft_TopBottom, "אבe\u0301界😀👩‍💻B\nCD", "é界 😀 👩‍💻 Bבא\n        CD")]
+    [InlineData (TextDirection.TopBottom_RightLeft, "אבe\u0301界😀👩‍💻B\nCD", "CD        \nאבé界😀👩‍💻B   ")]
+    [InlineData (TextDirection.LeftRight_BottomTop, "אבe\u0301界😀👩‍💻B\nCD", "CD        \nאבé界 😀 👩‍💻 B")]
+    [InlineData (TextDirection.BottomTop_LeftRight, "אבe\u0301界😀👩‍💻B\nCD", "   é界😀👩‍💻Bבא\n        CD")]
+    [InlineData (TextDirection.RightLeft_BottomTop, "אבe\u0301界😀👩‍💻B\nCD", "        CD\né界 😀 👩‍💻 Bבא")]
+    [InlineData (TextDirection.BottomTop_RightLeft, "אבe\u0301界😀👩‍💻B\nCD", "        CD\n   é界😀👩‍💻Bבא")]
+    public void View_Draw_OrdersDirectionalRunsAlongTextAxis (TextDirection direction, string text, string expected)
+    {
+        IDriver driver = CreateTestDriver ();
+        using View view = new ();
+        bool horizontal = TextFormatter.IsHorizontalDirection (direction);
+        string [] expectedLines = expected.Split ('\n');
+        int [] lineWidths = expectedLines.Select (line => GraphemeHelper.GetGraphemes (line).Max (grapheme => grapheme.GetColumns ())).ToArray ();
+        view.Driver = driver;
+        view.Width = horizontal ? 10 : lineWidths.Sum ();
+        view.Height = horizontal ? expectedLines.Length : 10;
+        view.TextFormatter.MultiLine = true;
+        view.TextFormatter.WordWrap = false;
+        view.TextDirection = direction;
+        view.Text = text;
+        view.Layout ();
+        view.Draw ();
+
+        Cell [,] contents = driver.Contents!;
+        int column = 0;
+
+        for (int line = 0; line < expectedLines.Length; line++)
+        {
+            List<string> actual = [];
+
+            for (int position = 0; position < 10; position++)
+            {
+                actual.Add ((horizontal ? contents [line, position] : contents [position, column]).Grapheme);
+            }
+
+            Assert.Equal (expectedLines [line], string.Concat (actual));
+            column += lineWidths [line];
+        }
+
+        Assert.Equal (text, view.Text);
+    }
+
+    // Codex - GPT-6
+    [Theory]
+    [InlineData (TextDirection.RightLeft_TopBottom, 3, 1, false, " בא")]
+    [InlineData (TextDirection.RightLeft_TopBottom, 4, 1, false, "{wide} בא")]
+    [InlineData (TextDirection.RightLeft_TopBottom, 4, 2, true, "  בא\né{wide} B")]
+    [InlineData (TextDirection.RightLeft_BottomTop, 4, 2, true, "é{wide} B\n  בא")]
+    [InlineData (TextDirection.BottomTop_LeftRight, 2, 2, false, "ב \nא ")]
+    [InlineData (TextDirection.BottomTop_LeftRight, 2, 3, false, "{wide} \nב \nא ")]
+    [InlineData (TextDirection.BottomTop_LeftRight, 3, 4, true, "   \n é \nב{wide} \nאB ")]
+    [InlineData (TextDirection.BottomTop_RightLeft, 3, 4, true, "   \né  \n{wide} ב\nB א")]
+    public void View_Draw_WrapsAndClipsWideGraphemesAtRightToLeftEdges (
+        TextDirection direction,
+        int width,
+        int height,
+        bool wrap,
+        string expectedScreen
+    )
+    {
+        string [] wideGraphemes = ["界", "👩‍💻"];
+
+        foreach (string wideGrapheme in wideGraphemes)
+        {
+            string text = wrap ? $"אב e\u0301{wideGrapheme}B" : $"אב{wideGrapheme}B";
+            string [] expectedRows = expectedScreen.Replace ("{wide}", wideGrapheme, StringComparison.Ordinal).Split ('\n');
+            IDriver driver = CreateTestDriver ();
+            using View view = new ();
+            view.Driver = driver;
+            view.Width = width;
+            view.Height = height;
+            view.TextFormatter.WordWrap = wrap;
+            view.TextDirection = direction;
+            view.Text = text;
+            view.Layout ();
+            view.Draw ();
+
+            Cell [,] contents = driver.Contents!;
+
+            for (int row = 0; row < height; row++)
+            {
+                string [] expectedCells = GraphemeHelper.GetGraphemes (expectedRows [row]).ToArray ();
+                Assert.Equal (expectedCells, Enumerable.Range (0, width).Select (column => contents [row, column].Grapheme));
+                Assert.Equal (" ", contents [row, width].Grapheme);
+            }
+
+            Assert.Equal (text, view.Text);
+        }
+    }
+
     public static IEnumerable<object []> CMGlyphs =>
         new List<object []> { new object [] { $"{Glyphs.LeftBracket} Say Hello 你 {Glyphs.RightBracket}", 16, 15 } };
 

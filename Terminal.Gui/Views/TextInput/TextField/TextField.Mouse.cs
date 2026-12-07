@@ -10,11 +10,19 @@ public partial class TextField
     /// <returns>The resulting <see cref="InsertionPoint"/> after positioning.</returns>
     private int SetInsertionPointFromMouse (Mouse mouse)
     {
+        if (UsesDirectionalLayout)
+        {
+            InsertionPoint = GetDirectionalInsertionIndex (GetMouseTextAxisPosition (mouse), _isButtonPressed);
+
+            return InsertionPoint;
+        }
+
         // Clamp mouse inside viewport -> Viewport.Width - 1 is used because it's a 0 based index
         int pX = Math.Clamp (mouse.Position!.Value.X, 0, Math.Max (Viewport.Width - 1, 0));
 
         int colsWidth = TextModel.CursorColumn (_text, _text.Count, 0, out List<int> glyphWidths, out _);
         _ = TextModel.GetColumnWidthsBeforeStart (glyphWidths, ScrollOffset, out _, out int startIndex);
+
         int middleWidth = Viewport.Width / 2;
         int desiredInsertion = GetInsertionIndex ();
         int movement = desiredInsertion - _lastMouseInsertionPoint;
@@ -90,6 +98,48 @@ public partial class TextField
         }
     }
 
+    private int GetMouseTextAxisPosition (Mouse mouse) => IsVerticalText ? mouse.Position!.Value.Y : mouse.Position!.Value.X;
+
+    private int GetDirectionalInsertionIndex (int position, bool dragging)
+    {
+        List<int> widths = GetTextAxisWidths ();
+        _ = TextModel.GetColumnWidthsBeforeStart (widths, ScrollOffset, out _, out int start);
+        (int Index, bool RightToLeft) [] visualOrder = GetDirectionalLayout (widths, start, out int column);
+        int insertionIndex = start;
+        bool hit = false;
+
+        foreach ((int index, bool rightToLeft) in visualOrder)
+        {
+            int width = widths [index];
+            int nextColumn = column + width;
+
+            // At a run boundary two logical positions can share a visual edge.
+            if (dragging && index == _selectionAnchor
+                         && (rightToLeft ? position == column - 1 : position == nextColumn))
+            {
+                return index + 1;
+            }
+
+            if (!hit && position < nextColumn)
+            {
+                bool trailing = position < column
+                                    ? rightToLeft
+                                    : width > 1 && ((position - column >= (width + 1) / 2) != rightToLeft);
+                insertionIndex = index + (trailing ? 1 : 0);
+                hit = true;
+            }
+
+            if (!hit)
+            {
+                insertionIndex = index + (rightToLeft ? 0 : 1);
+            }
+
+            column = nextColumn;
+        }
+
+        return insertionIndex;
+    }
+
     private bool _isButtonPressed;
     private bool _isButtonReleased;
     private bool _focusSetByMouse;
@@ -154,12 +204,12 @@ public partial class TextField
             _selectingByMouse = true;
             SetInsertionPointFromMouse (ev);
 
-            _mousePressColumn = ScrollOffset + Math.Clamp (ev.Position!.Value.X, 0, Math.Max (Viewport.Width - 1, 0));
+            _mousePressColumn = ScrollOffset + Math.Clamp (GetMouseTextAxisPosition (ev), 0, Math.Max (TextAxisLength - 1, 0));
             _isButtonPressed = true;
         }
         else if (ev.Flags == (MouseFlags.LeftButtonPressed | MouseFlags.PositionReport) && _isButtonPressed)
         {
-            if (_selectionAnchor == -1 && ScrollOffset + ev.Position!.Value.X == _mousePressColumn)
+            if (_selectionAnchor == -1 && ScrollOffset + GetMouseTextAxisPosition (ev) == _mousePressColumn)
             {
                 return true;
             }
@@ -168,12 +218,21 @@ public partial class TextField
             if (_selectionAnchor == -1)
             {
                 _ = TextModel.CursorColumn (_text, _text.Count, 0, out List<int> widths, out _);
-                int start = TextModel.GetColumnWidthsBeforeStart (widths, _mousePressColumn, out _, out int anchor);
+                int anchor;
 
-                if (anchor < widths.Count && widths [anchor] > 1
-                    && _mousePressColumn - start >= (widths [anchor] + 1) / 2)
+                if (UsesDirectionalLayout)
                 {
-                    anchor++;
+                    anchor = GetDirectionalInsertionIndex (_mousePressColumn - ScrollOffset, dragging: false);
+                }
+                else
+                {
+                    int start = TextModel.GetColumnWidthsBeforeStart (widths, _mousePressColumn, out _, out anchor);
+
+                    if (anchor < widths.Count && widths [anchor] > 1
+                        && _mousePressColumn - start >= (widths [anchor] + 1) / 2)
+                    {
+                        anchor++;
+                    }
                 }
 
                 _insertionPoint = anchor;

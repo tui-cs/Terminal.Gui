@@ -333,6 +333,7 @@ public partial class TextField
     {
         ClearAllSelection ();
         _insertionPoint = 0;
+        _caretAfterPreviousGrapheme = false;
         Adjust ();
 
         return true;
@@ -346,6 +347,7 @@ public partial class TextField
         }
         int x = _insertionPoint;
         _insertionPoint = 0;
+        _caretAfterPreviousGrapheme = false;
         PrepareSelection (x, _insertionPoint - x);
 
         return true;
@@ -357,7 +359,7 @@ public partial class TextField
     /// </summary>
     /// <param name="distance">
     ///     Distance to move the cursor, will be clamped to
-    ///     text length. Positive for right, Negative for left.
+    ///     text length. Positive moves forward in input order and negative moves backward.
     /// </param>
     /// <returns></returns>
     private bool Move (int distance)
@@ -366,6 +368,12 @@ public partial class TextField
         bool hadSelection = _selectedText is { Length: > 0 };
 
         _insertionPoint = Math.Min (_text.Count, Math.Max (0, _insertionPoint + distance));
+        if (_insertionPoint != oldCursorPosition)
+        {
+            // Reverse layouts use the next grapheme as the caret stop in either arrow direction.
+            _caretAfterPreviousGrapheme = distance > 0 && !HasReverseTextDirection;
+        }
+
         ClearAllSelection ();
         Adjust ();
 
@@ -374,23 +382,21 @@ public partial class TextField
 
     private bool MoveLeft () => Move (-1);
 
-    private bool MoveLeftExtend ()
-    {
-        if (_insertionPoint > 0)
-        {
-            PrepareSelection (_insertionPoint--, -1);
-        }
-
-        return true;
-    }
+    private bool MoveLeftExtend () => ExtendSelection (-1);
 
     private bool MoveRight () => Move (1);
 
-    private bool MoveRightExtend ()
+    private bool MoveRightExtend () => ExtendSelection (1);
+
+    private bool ExtendSelection (int distance)
     {
-        if (_insertionPoint < _text.Count)
+        int previous = _insertionPoint;
+        _insertionPoint = Math.Clamp (previous + distance, 0, _text.Count);
+
+        if (_insertionPoint != previous)
         {
-            PrepareSelection (_insertionPoint++, 1);
+            _caretAfterPreviousGrapheme = distance > 0 && !HasReverseTextDirection;
+            PrepareSelection (previous, _insertionPoint - previous);
         }
 
         return true;

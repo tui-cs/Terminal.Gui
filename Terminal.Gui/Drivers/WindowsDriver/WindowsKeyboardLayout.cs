@@ -9,6 +9,22 @@ namespace Terminal.Gui.Drivers;
 /// </summary>
 internal static class WindowsKeyboardLayout
 {
+    [DllImport ("user32.dll")]
+    private static extern nint GetKeyboardLayout (uint idThread);
+
+    [DllImport ("user32.dll")]
+    private static extern nint GetForegroundWindow ();
+
+    [DllImport ("user32.dll")]
+    private static extern uint GetWindowThreadProcessId (nint hWnd, nint processId);
+
+    internal static int GetForegroundInputLanguageId ()
+    {
+        uint threadId = GetWindowThreadProcessId (GetForegroundWindow (), 0);
+
+        return threadId == 0 ? 0 : (int)(GetKeyboardLayout (threadId) & 0xffff);
+    }
+
 #if !WT_ISSUE_8871_FIXED // https://github.com/microsoft/terminal/issues/8871
     /// <summary>
     ///     Translates (maps) a virtual-key code into a scan code or character value, or translates a scan code into a
@@ -27,21 +43,6 @@ internal static class WindowsKeyboardLayout
     [DllImport ("user32.dll", EntryPoint = "MapVirtualKeyExW", CharSet = CharSet.Unicode)]
     private static extern uint MapVirtualKeyEx (VK vk, uint uMapType, nint dwhkl);
 
-    /// <summary>Retrieves the active input locale identifier (formerly called the keyboard layout).</summary>
-    /// <param name="idThread">0 for current thread</param>
-    /// <returns>
-    ///     The return value is the input locale identifier for the thread. The low word contains a Language Identifier
-    ///     for the input language and the high word contains a device handle to the physical layout of the keyboard.
-    /// </returns>
-    [DllImport ("user32.dll", EntryPoint = "GetKeyboardLayout", CharSet = CharSet.Unicode)]
-    private static extern nint GetKeyboardLayout (nint idThread);
-
-    [DllImport ("user32.dll")]
-    private static extern nint GetForegroundWindow ();
-
-    [DllImport ("user32.dll")]
-    private static extern nint GetWindowThreadProcessId (nint hWnd, nint ProcessId);
-
     /// <summary>
     ///     Translates the specified virtual-key code and keyboard state to the corresponding Unicode character or
     ///     characters using the Win32 API MapVirtualKey.
@@ -58,7 +59,7 @@ internal static class WindowsKeyboardLayout
             return 0;
         }
 
-        nint tid = GetWindowThreadProcessId (GetForegroundWindow (), 0);
+        uint tid = GetWindowThreadProcessId (GetForegroundWindow (), 0);
         nint hkl = GetKeyboardLayout (tid);
 
         return MapVirtualKeyEx (vk, 2, hkl);

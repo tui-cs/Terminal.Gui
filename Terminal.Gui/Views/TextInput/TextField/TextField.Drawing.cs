@@ -19,6 +19,43 @@ public partial class TextField
     }
 
     private bool _isDrawing;
+    private TextDirection _lastDrawDirection;
+
+    private bool IsVerticalText => TextFormatter.IsVerticalDirection (TextDirection);
+    private bool HasReverseTextDirection => RightToLeftText.IsReverseDirection (TextDirection);
+    private bool UsesDirectionalLayout => IsVerticalText || HasReverseTextDirection
+                                          || (UsesAutomaticTextDirection && RightToLeftText.ContainsRightToLeftText (Text));
+    private int TextAxisLength => IsVerticalText ? Viewport.Height : Viewport.Width;
+
+    private Point GetTextAxisPoint (int position) => IsVerticalText ? new Point (0, position) : new Point (position, 0);
+
+    private List<int> GetTextAxisWidths ()
+    {
+        if (IsVerticalText)
+        {
+            return [.. Enumerable.Repeat (1, _text.Count)];
+        }
+
+        _ = TextModel.CursorColumn (_text, _text.Count, 0, out List<int> widths, out _);
+
+        return widths;
+    }
+
+    private (int Index, bool RightToLeft) [] GetDirectionalLayout (List<int> glyphWidths, int start, out int offset)
+    {
+        int end = start;
+        int remaining = TextAxisLength;
+
+        while (end < _text.Count && glyphWidths [end] <= remaining)
+        {
+            remaining -= glyphWidths [end++];
+        }
+
+        bool reverse = HasReverseTextDirection;
+        offset = reverse ? remaining : 0;
+
+        return RightToLeftText.GetVisualOrder (_text, start, end - start, reverse);
+    }
 
     /// <inheritdoc/>
     protected override bool OnDrawingContent (DrawContext? context)
@@ -35,16 +72,50 @@ public partial class TextField
         SetAttribute (GetAttributeForRole (VisualRole.Normal));
         Move (0, 0);
 
-        _ = TextModel.CursorColumn (_text, ScrollOffset, 0, out List<int> glyphWidths, out _);
+        bool directional = UsesDirectionalLayout;
+
+        if (_lastDrawDirection != TextDirection)
+        {
+            _lastDrawDirection = TextDirection;
+            UpdateCursor ();
+        }
+
+        List<int> glyphWidths;
+
+        if (directional)
+        {
+            glyphWidths = GetTextAxisWidths ();
+        }
+        else
+        {
+            _ = TextModel.CursorColumn (_text, ScrollOffset, 0, out glyphWidths, out _);
+        }
+
         _ = TextModel.GetColumnWidthsBeforeStart (glyphWidths, ScrollOffset, out int col, out int viewportX);
 
-        int width = Viewport.Width;
+        int width = TextAxisLength;
         int tCount = _text.Count;
 
-        for (int idx = viewportX; idx < tCount; idx++)
+        (int Index, bool RightToLeft) []? visualOrder = null;
+        int visibleCount = tCount - viewportX;
+
+        if (directional)
         {
+            visualOrder = GetDirectionalLayout (glyphWidths, viewportX, out col);
+            visibleCount = visualOrder.Length;
+
+            for (int padding = 0; padding < col; padding++)
+            {
+                Point point = GetTextAxisPoint (padding);
+                AddRune (point.X, point.Y, (Rune)' ');
+            }
+        }
+
+        for (int offset = 0; offset < visibleCount; offset++)
+        {
+            int idx = visualOrder is null ? viewportX + offset : visualOrder [offset].Index;
             string text = _text [idx];
-            int cols = text.GetColumns ();
+            int cols = directional ? glyphWidths [idx] : text.GetColumns ();
 
             if (!Enabled)
             {
@@ -70,8 +141,14 @@ public partial class TextField
                 SetAttribute (idx >= _selectionStart && SelectedLength > 0 && idx < _selectionStart + SelectedLength ? selectedAttribute : normalAttribute);
             }
 
-            if (col + cols <= width)
+            if (col + cols <= width && (!IsVerticalText || text.GetColumns () <= Viewport.Width))
             {
+                if (directional)
+                {
+                    Point point = GetTextAxisPoint (col);
+                    Move (point.X, point.Y);
+                }
+
                 AddStr (Secret ? Glyphs.Dot.ToString () : text);
             }
 
@@ -80,7 +157,7 @@ public partial class TextField
                 break;
             }
 
-            if (idx + 1 < tCount && col + _text [idx + 1].GetColumns () > width)
+            if (visualOrder is null && idx + 1 < tCount && col + _text [idx + 1].GetColumns () > width)
             {
                 break;
             }
@@ -91,7 +168,8 @@ public partial class TextField
         // Fill rest of line with spaces
         for (int i = col; i < width; i++)
         {
-            AddRune ((Rune)' ');
+            Point point = GetTextAxisPoint (i);
+            AddRune (point.X, point.Y, (Rune)' ');
         }
 
         RenderCaption ();

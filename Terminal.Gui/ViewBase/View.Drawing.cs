@@ -122,6 +122,11 @@ public partial class View // Drawing APIs
             return;
         }
 
+        if (context is null && App is null && TextDirectionHelper.CanReadKeyboardLayout)
+        {
+            RefreshAutomaticTextDirection (TextDirectionHelper.GetDefaultTextDirection (), includeSubViews: true);
+        }
+
         Trace.Draw (this.ToIdentifyingString (), "Start", $"NeedsDraw={NeedsDraw}, SubViewNeedsDraw={SubViewNeedsDraw}");
 
         Region? originalClip = GetClip ();

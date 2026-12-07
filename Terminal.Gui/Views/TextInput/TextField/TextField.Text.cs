@@ -110,6 +110,7 @@ public partial class TextField
 
         _lastPastedText = actualPastedText;
         _insertionPoint = insertionPoint;
+        _caretAfterPreviousGrapheme = true;
         ClearAllSelection ();
         SetNeedsDraw ();
         Adjust ();
@@ -363,6 +364,7 @@ public partial class TextField
             InsertionPoint++;
         }
 
+        _caretAfterPreviousGrapheme = true;
         Adjust ();
     }
 
@@ -464,6 +466,7 @@ public partial class TextField
 
         ClearAllSelection ();
         _text = finalText.ToStringList ();
+        _caretAfterPreviousGrapheme = false;
 
         // Ensure base View._text holds the sanitized/modified value
         if (Text != finalText)
@@ -529,6 +532,16 @@ public partial class TextField
     /// </remarks>
     private void Adjust ()
     {
+        if (IsVerticalText)
+        {
+            int height = Math.Max (1, Viewport.Height);
+            ScrollOffset = Math.Clamp (ScrollOffset, Math.Max (0, InsertionPoint - height + 1), InsertionPoint);
+            SetNeedsDraw ();
+            UpdateCursor ();
+
+            return;
+        }
+
         bool need = false;
         _ = TextModel.CursorColumn (_text, InsertionPoint, 0, out List<int> glyphWidths, out _);
         _ = TextModel.GetColumnWidthsBeforeStart (glyphWidths, ScrollOffset, out _, out int startIndex);
@@ -578,6 +591,7 @@ public partial class TextField
     }
 
     private int _insertionPoint;
+    private bool _caretAfterPreviousGrapheme;
 
     /// <summary>
     ///     Gets or sets the insertion point within the text, measured as a 0-based index into text elements.
@@ -632,6 +646,8 @@ public partial class TextField
         set
         {
             int previousInsertionPoint = _insertionPoint;
+            bool wasAfterPreviousGrapheme = _caretAfterPreviousGrapheme;
+            _caretAfterPreviousGrapheme = false;
 
             if (value < 0)
             {
@@ -648,7 +664,7 @@ public partial class TextField
 
             PrepareSelection (_selectionAnchor, _insertionPoint - _selectionAnchor);
 
-            if (_insertionPoint != previousInsertionPoint)
+            if (_insertionPoint != previousInsertionPoint || wasAfterPreviousGrapheme)
             {
                 UpdateCursor ();
             }
@@ -671,8 +687,40 @@ public partial class TextField
         }
 
         // Calculate absolute cursor position and store each glyph width
-        int cursorColumn = TextModel.CursorColumn (_text, InsertionPoint, 0, out List<int> glyphWidths, out _);
-        _ = TextModel.GetColumnWidthsBeforeStart (glyphWidths, ScrollOffset, out int colOffset, out int viewportX);
+        if (UsesDirectionalLayout && TextAxisLength > 0)
+        {
+            List<int> widths = GetTextAxisWidths ();
+            _ = TextModel.GetColumnWidthsBeforeStart (widths, ScrollOffset, out _, out int start);
+            (int Index, bool RightToLeft) [] visualOrder = GetDirectionalLayout (widths, start, out int column);
+            // At a run boundary the previous and next graphemes can have different screen positions.
+            bool afterPrevious = InsertionPoint > start && (_caretAfterPreviousGrapheme || InsertionPoint == _text.Count);
+            int cursorIndex = afterPrevious ? InsertionPoint - 1 : Math.Max (InsertionPoint, start);
+            int position = column;
+
+            foreach ((int index, bool isRtl) in visualOrder)
+            {
+                int nextColumn = column + widths [index];
+
+                if (index == cursorIndex)
+                {
+                    // A terminal cursor occupies a cell. In an RTL run, use the cell directly
+                    // before the logical boundary in screen coordinates.
+                    position = isRtl
+                                   ? (afterPrevious ? column : nextColumn) - 1
+                                   : afterPrevious ? nextColumn : column;
+                    break;
+                }
+
+                column = nextColumn;
+            }
+
+            Cursor = Cursor with { Position = ViewportToScreen (GetTextAxisPoint (Math.Clamp (position, 0, TextAxisLength - 1))) };
+
+            return;
+        }
+
+        _ = TextModel.CursorColumn (_text, InsertionPoint, 0, out List<int> glyphWidths, out _);
+        _ = TextModel.GetColumnWidthsBeforeStart (glyphWidths, ScrollOffset, out _, out int viewportX);
         var colsWidth = 0;
 
         if (glyphWidths.Count > 0)

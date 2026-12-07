@@ -10,10 +10,10 @@ namespace Terminal.Gui.Views;
 ///             <term>Key</term> <description>Action</description>
 ///         </listheader>
 ///         <item>
-///             <term>Left, Ctrl+B</term> <description>Moves the cursor left.</description>
+///             <term>Left, Ctrl+B</term> <description>Moves backward by one grapheme in input order.</description>
 ///         </item>
 ///         <item>
-///             <term>Right, Ctrl+F</term> <description>Moves the cursor right.</description>
+///             <term>Right, Ctrl+F</term> <description>Moves forward by one grapheme in input order.</description>
 ///         </item>
 ///         <item>
 ///             <term>Home, Ctrl+Home</term> <description>Moves the cursor to the start of the text.</description>
