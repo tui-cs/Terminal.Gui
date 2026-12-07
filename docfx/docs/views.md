@@ -512,6 +512,7 @@ A tabbed container <xref:Terminal.Gui.ViewBase.View> that renders each SubView a
 
 Single-line text editor with horizontal and vertical text directions, bidirectional caret movement, and grapheme-aware selection.
 
+See [Text direction](View.md#text-direction) for the UICatalog scenario and [Directional keyboard navigation](keyboard.md#textfield-navigation-in-directional-text) for arrow and selection behavior.
 
 ![TextField](../images/views/TextField.gif)
 

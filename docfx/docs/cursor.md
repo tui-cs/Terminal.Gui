@@ -83,6 +83,8 @@ To move the caret programmatically, set <xref:Terminal.Gui.Views.TextField.Inser
 
 <xref:Terminal.Gui.Views.TextField> maps that index to a screen cell using the viewport, scroll offset, grapheme widths, and visual run order. For vertical text it uses the rendered row. A combining sequence or ZWJ emoji is one insertion step even when it occupies multiple cells. Use <xref:Terminal.Gui.ViewBase.View.Cursor> to read the resulting screen position. [Directional keyboard navigation](keyboard.md#textfield-navigation-in-directional-text)
 
+In mixed text with automatic direction and an LTR base, arrow navigation places the caret on the right edge after an LTR grapheme and the left edge after an RTL grapheme. For vertical text, the corresponding edges are the bottom and top. Selection and copying use the stored grapheme order.
+
 ## Coordinate Systems
 
 **CRITICAL**: `Cursor.Position` must ALWAYS be in screen coordinates.

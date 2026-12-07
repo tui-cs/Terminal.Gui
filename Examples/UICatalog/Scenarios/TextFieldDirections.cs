@@ -55,8 +55,6 @@ public class TextFieldDirections : Scenario
             Width = width.Value,
             BorderStyle = LineStyle.Single,
             Text = "ABC אבג 123 😀 👩‍💻"
-            // Text = "אבג ABC 123 😀 👩‍💻"
-            // Text = "ABC 123 😀 👩‍💻 אבג"
         };
         window.Add (field);
 

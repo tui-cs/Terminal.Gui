@@ -277,6 +277,8 @@ On a reverse axis, a View places an LTR run such as `ABC` at the right or bottom
 
 To display a vertical TextField, set an explicit vertical direction and give the field enough height for the visible graphemes. Set its width to at least two cells to display wide graphemes.
 
+To try automatic direction on either axis, open **TextField Directions** in UICatalog. Select a direction with **Auto direction** unchecked, then check it. The scenario keeps the selected axis and row or column order, and its direction selector shows the direction resolved from the text.
+
 ---
 
 ## View Lifecycle
