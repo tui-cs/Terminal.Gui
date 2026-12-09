@@ -26,6 +26,37 @@ public class TextFormatterDrawTests (ITestOutputHelper output) : TestDriverBase
 
     // Codex - GPT-6
     [Theory]
+    [InlineData ("\u200B")]
+    [InlineData ("\u2060")]
+    [InlineData ("\uFEFF")]
+    public void Draw_LineBreakControl_Between_Wide_Emoji_Preserves_Cell_Positions (string control)
+    {
+        using IDriver driver = CreateTestDriver ();
+        TextFormatter formatter = new () { Text = $"🍎{control}👩‍👧B", ConstrainToWidth = 5, ConstrainToHeight = 1 };
+
+        formatter.Draw (driver, new (0, 0, 5, 1), Attribute.Default, Attribute.Default);
+
+        Assert.Equal ("🍎", driver.Contents! [0, 0].Grapheme);
+        Assert.Equal ("👩‍👧", driver.Contents [0, 2].Grapheme);
+        Assert.Equal ("B", driver.Contents [0, 4].Grapheme);
+    }
+
+    // Codex - GPT-6
+    [Theory]
+    [InlineData ("go 🍎👩‍👧B", "go", "🍎👩‍👧B")]
+    [InlineData ("go 🍎\u200B👩‍👧B", "go 🍎", "👩‍👧B")]
+    [InlineData ("go 🍎-👩‍👧B", "go 🍎-", "👩‍👧B")]
+    [InlineData ("go 🍎-\u2060👩‍👧B", "go", "🍎-👩‍👧B")]
+    [InlineData ("go 🍎-\uFEFF👩‍👧B", "go", "🍎-👩‍👧B")]
+    public void Format_LineBreakControls_Wrap_Without_Splitting_Wide_Emoji (string text, string firstLine, string secondLine)
+    {
+        TextFormatter formatter = new () { Text = text, ConstrainToWidth = 6 };
+
+        Assert.Equal ([firstLine, secondLine], formatter.GetLines ());
+    }
+
+    // Codex - GPT-6
+    [Theory]
     [InlineData ("softwrapping", "softwrappi", "ng")]
     [InlineData ("soft\u200Bwrapping", "soft", "wrapping")]
     [InlineData ("red blue green", "red blue", "green")]
