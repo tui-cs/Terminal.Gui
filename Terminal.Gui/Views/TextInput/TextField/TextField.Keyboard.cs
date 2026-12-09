@@ -57,6 +57,19 @@ public partial class TextField
             return true;
         }
 
+        if (IsVerticalText && !key.IsCtrl && !key.IsAlt)
+        {
+            if (key == Key.CursorUp || key == Key.CursorUp.WithShift)
+            {
+                return key.IsShift ? MoveLeftExtend () : MoveLeft ();
+            }
+
+            if (key == Key.CursorDown || key == Key.CursorDown.WithShift)
+            {
+                return key.IsShift ? MoveRightExtend () : MoveRight ();
+            }
+        }
+
         return false;
     }
 

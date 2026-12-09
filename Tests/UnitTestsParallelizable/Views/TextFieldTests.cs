@@ -1,10 +1,764 @@
 ﻿using System.Text;
 using UnitTests;
+using System.Globalization;
 
 namespace ViewsTests;
 
 public class TextFieldTests (ITestOutputHelper output) : TestDriverBase
 {
+    // Codex - GPT-6
+    [Theory]
+    [InlineData (TextDirection.LeftRight_TopBottom, "abcdefghij")]
+    [InlineData (TextDirection.RightLeft_TopBottom, "אבגדהוזחטי")]
+    [InlineData (TextDirection.BottomTop_LeftRight, "אבגדהוזחטי")]
+    public void KeyboardSelection_ScrollsAfterMouseClick (TextDirection direction, string text)
+    {
+        bool vertical = TextFormatter.IsVerticalDirection (direction);
+        bool reverse = RightToLeftText.IsReverseDirection (direction);
+        using TextField field = new ();
+        field.Driver = CreateTestDriver ();
+        field.Width = vertical ? 1 : 4;
+        field.Height = vertical ? 4 : 1;
+        field.TextDirection = direction;
+        field.Text = text;
+        field.Layout ();
+        field.SetFocus ();
+        Assert.True (field.NewKeyDownEvent (Key.Home));
+
+        Point start = vertical ? new (0, 3) : new (reverse ? 3 : 0, 0);
+        Assert.True (field.NewMouseEvent (new Mouse { Position = start, Flags = MouseFlags.LeftButtonClicked }));
+        Assert.Equal (0, field.InsertionPoint);
+
+        Key extend = vertical ? Key.CursorDown.WithShift : Key.CursorRight.WithShift;
+        for (int index = 0; index < 6; index++)
+        {
+            Assert.True (field.NewKeyDownEvent (extend));
+        }
+
+        Assert.Equal (text [..6], field.SelectedText);
+        Assert.True (field.ScrollOffset > 0);
+        int offset = field.ScrollOffset;
+
+        Assert.True (field.NewKeyDownEvent (Key.End.WithShift));
+        Assert.Equal (text, field.SelectedText);
+        Assert.True (field.ScrollOffset > offset);
+        Assert.True (field.NewKeyDownEvent (Key.Home.WithShift));
+        Assert.Equal (0, field.InsertionPoint);
+        Assert.Equal (0, field.ScrollOffset);
+        Assert.Null (field.SelectedText);
+    }
+
+    // Codex - GPT-6
+    [Theory]
+    [InlineData (TextDirection.RightLeft_TopBottom)]
+    [InlineData (TextDirection.BottomTop_LeftRight)]
+    public void DirectionalMouseSelection_ScrollsAtViewportEdge (TextDirection direction)
+    {
+        const string text = "אבגדהוזחטי";
+        bool vertical = TextFormatter.IsVerticalDirection (direction);
+        using TextField field = new ();
+        field.Driver = CreateTestDriver ();
+        field.Width = vertical ? 1 : 4;
+        field.Height = vertical ? 4 : 1;
+        field.TextDirection = direction;
+        field.Text = text;
+        field.Layout ();
+        field.SetFocus ();
+        Assert.True (field.NewKeyDownEvent (Key.Home));
+
+        Point start = vertical ? new (0, 3) : new (3, 0);
+        Assert.True (field.NewMouseEvent (new Mouse { Position = start, Flags = MouseFlags.LeftButtonPressed }));
+        Assert.Equal (0, field.InsertionPoint);
+
+        DragToEdge ();
+        Assert.Equal (text [..4], field.SelectedText);
+        Assert.Equal (1, field.ScrollOffset);
+        DragToEdge ();
+        Assert.Equal (text [..5], field.SelectedText);
+        Assert.Equal (2, field.ScrollOffset);
+
+        void DragToEdge ()
+        {
+            Assert.True (field.NewMouseEvent (new Mouse
+            {
+                Position = Point.Empty,
+                Flags = MouseFlags.LeftButtonPressed | MouseFlags.PositionReport
+            }));
+        }
+    }
+
+    // Codex - GPT-6
+    [Theory]
+    [InlineData ("👩‍💻")]
+    [InlineData ("🧑🏽‍🚀")]
+    [InlineData ("🇮🇱")]
+    public void MixedTextCaret_WideMouseHitRetainsTheClickedEdge (string wide)
+    {
+        using TextField field = new ();
+        field.Driver = CreateTestDriver ();
+        field.Width = 10;
+        field.Height = 1;
+        field.Text = $"a{wide}א\u05B8ב";
+        field.Layout ();
+        field.SetFocus ();
+        Assert.True (field.NewKeyDownEvent (Key.Home));
+
+        Click (1);
+        Assert.Equal (1, field.InsertionPoint);
+        Assert.Equal (new Point (1, 0), field.Cursor.Position);
+        Click (2);
+        Assert.Equal (2, field.InsertionPoint);
+        Assert.Equal (new Point (3, 0), field.Cursor.Position);
+
+        Assert.True (field.NewKeyDownEvent (Key.CursorLeft.WithShift));
+        Assert.Equal (wide, field.SelectedText);
+        Assert.Equal (new Point (1, 0), field.Cursor.Position);
+
+        Drag (1, 2);
+        Assert.Equal (2, field.InsertionPoint);
+        Assert.Equal (new Point (3, 0), field.Cursor.Position);
+        Drag (2, 1);
+        Assert.Equal (1, field.InsertionPoint);
+        Assert.Equal (new Point (1, 0), field.Cursor.Position);
+
+        void Click (int column)
+        {
+            Assert.True (field.NewMouseEvent (new Mouse { Position = new Point (column, 0), Flags = MouseFlags.LeftButtonClicked }));
+        }
+
+        void Drag (int from, int to)
+        {
+            field.ClearAllSelection ();
+            Assert.True (field.NewMouseEvent (new Mouse { Position = new Point (from, 0), Flags = MouseFlags.LeftButtonPressed }));
+            Assert.True (field.NewMouseEvent (new Mouse { Position = new Point (to, 0), Flags = MouseFlags.LeftButtonPressed | MouseFlags.PositionReport }));
+            Assert.Equal (wide, field.SelectedText);
+            field.NewMouseEvent (new Mouse { Position = new Point (to, 0), Flags = MouseFlags.LeftButtonReleased });
+        }
+    }
+
+    // Codex - GPT-6
+    [Fact]
+    public void MixedTextCaret_ClampingAtViewportEdgeAvoidsWideContinuationCell ()
+    {
+        IDriver driver = CreateTestDriver ();
+        using TextField field = new ();
+        field.Driver = driver;
+        field.Width = 5;
+        field.Height = 1;
+        field.Text = "AאA👩‍💻B";
+        field.Layout ();
+        field.SetFocus ();
+        Assert.True (field.NewKeyDownEvent (Key.Home));
+        field.Draw ();
+        Assert.Equal ("👩‍💻", driver.Contents! [0, 3].Grapheme);
+
+        Assert.True (field.NewMouseEvent (new Mouse { Position = new Point (4, 0), Flags = MouseFlags.LeftButtonClicked }));
+        Assert.Equal (4, field.InsertionPoint);
+        Assert.Equal (new Point (3, 0), field.Cursor.Position);
+    }
+
+    // Codex - GPT-6
+    [Theory]
+    [InlineData ("👩‍💻", 1, 0)]
+    [InlineData ("🧑🏽‍🚀", 1, 0)]
+    [InlineData ("🇮🇱", 0, 2)]
+    public void RightToLeftCaret_StaysOffWideContinuationCells (string wide, int leadingCell, int trailingCaret)
+    {
+        using TextField field = new ();
+        field.Driver = CreateTestDriver ();
+        field.Width = 3;
+        field.Height = 1;
+        field.Text = $"א{wide}";
+        field.Layout ();
+        field.SetFocus ();
+        Assert.True (field.NewKeyDownEvent (Key.Home));
+
+        Click (leadingCell);
+        Assert.Equal (1, field.InsertionPoint);
+        Assert.Equal (new Point (0, 0), field.Cursor.Position);
+        Click (1 - leadingCell);
+        Assert.Equal (2, field.InsertionPoint);
+        Assert.Equal (new Point (trailingCaret, 0), field.Cursor.Position);
+
+        Assert.True (field.NewKeyDownEvent (Key.CursorLeft));
+        Assert.Equal (1, field.InsertionPoint);
+        Assert.Equal (new Point (0, 0), field.Cursor.Position);
+        Assert.True (field.NewKeyDownEvent (Key.CursorRight.WithShift));
+        Assert.Equal (wide, field.SelectedText);
+        Assert.Equal (new Point (trailingCaret, 0), field.Cursor.Position);
+
+        void Click (int column)
+        {
+            Assert.True (field.NewMouseEvent (new Mouse { Position = new Point (column, 0), Flags = MouseFlags.LeftButtonClicked }));
+        }
+    }
+
+    // Codex - GPT-6
+    [Theory]
+    [InlineData ("abc אבג 123", "abc 123 גבא")]
+    [InlineData ("abc سلام 123", "abc 123 مالس")]
+    [InlineData ("abc سلام ١٢٣", "abc ١٢٣ مالس")]
+    [InlineData ("abc 123 אבג", "abc 123 גבא")]
+    public void DirectionalDrawing_UsesNumericContextInViewAndTextField (string text, string expected)
+    {
+        using View view = new ();
+        using TextField field = new ();
+        View [] views = [view, field];
+
+        foreach (View item in views)
+        {
+            IDriver driver = CreateTestDriver ();
+            item.Driver = driver;
+            item.Width = 16;
+            item.Height = 1;
+            item.Text = text;
+            item.Layout ();
+            item.Draw ();
+
+            Assert.Equal (expected, string.Concat (Enumerable.Range (0, expected.Length).Select (column => driver.Contents! [0, column].Grapheme)));
+            Assert.Equal (text, item.Text);
+        }
+    }
+
+    // Codex - GPT-6
+    [Theory]
+    [InlineData (false, "A אב 12.34 Z", "A 12.34 בא Z")]
+    [InlineData (true, "A אב 12.34 Z", "A 12.34 בא Z")]
+    [InlineData (false, "A سلام ١٢٫٣٤ Z", "A ١٢٫٣٤ مالس Z")]
+    [InlineData (true, "A سلام ١٢٫٣٤ Z", "A ١٢٫٣٤ مالس Z")]
+    [InlineData (false, "A אב 1,234.56 Z", "A 1,234.56 בא Z")]
+    [InlineData (true, "A אב 1,234.56 Z", "A 1,234.56 בא Z")]
+    [InlineData (false, "A سلام ١٬٢٣٤٫٥٦ Z", "A ١٬٢٣٤٫٥٦ مالس Z")]
+    [InlineData (true, "A سلام ١٬٢٣٤٫٥٦ Z", "A ١٬٢٣٤٫٥٦ مالس Z")]
+    [InlineData (false, "A 12.34 אב Z", "A 12.34 בא Z")]
+    [InlineData (true, "A 12.34 אב Z", "A 12.34 בא Z")]
+    [InlineData (false, "A אב 12;34 Z", "A 34;12 בא Z")]
+    [InlineData (true, "A אב 12;34 Z", "A 34;12 בא Z")]
+    public void DecimalDisplayPreservesNumericValue (bool useTextField, string text, string expected)
+    {
+        using View view = useTextField ? new TextField () : new View ();
+        IDriver driver = CreateTestDriver ();
+        view.Driver = driver;
+        view.Width = text.Length + 1;
+        view.Height = 1;
+        view.Text = text;
+        view.Layout ();
+        view.Draw ();
+
+        Assert.Equal (text, view.Text);
+        Assert.Equal (expected, string.Concat (Enumerable.Range (0, expected.Length).Select (column => driver.Contents! [0, column].Grapheme)));
+    }
+
+    // Codex - GPT-6
+    [Fact]
+    public void MixedTextSelection_CopiesLogicalOrderWhenScrolled ()
+    {
+        const string text = "abc שָׁ 👩‍💻 سلام ١٢٣";
+        using IApplication app = Application.Create ();
+        app.Init (DriverRegistry.Names.ANSI);
+        app.Driver!.Clipboard = new FakeClipboard ();
+        using Runnable runnable = new ();
+        TextField field = new ();
+        field.Width = 5;
+        field.Text = text;
+        runnable.Add (field);
+        app.Begin (runnable);
+        field.SetFocus ();
+
+        Assert.True (field.NewKeyDownEvent (Key.End));
+        Assert.True (field.ScrollOffset > 0);
+        Assert.True (field.NewKeyDownEvent (Key.Home.WithShift));
+        Assert.Equal (text, field.SelectedText);
+        Assert.True (field.Copy ());
+        Assert.Equal (text, app.Clipboard!.GetClipboardData ());
+    }
+
+    // Codex - GPT-6
+    [Theory]
+    [InlineData ("X", 1, false)]
+    [InlineData ("X", 1, true)]
+    [InlineData ("e\u0301", 1, false)]
+    [InlineData ("界", 2, false)]
+    [InlineData ("😀", 2, false)]
+    [InlineData ("👩‍💻", 2, false)]
+    public void KeyboardLayoutSwitch_RedrawsExistingTextFieldAndPreservesInputOrder (
+        string grapheme,
+        int graphemeWidth,
+        bool explicitDirection
+    )
+    {
+        const int fieldWidth = 12;
+        Func<CultureInfo?>? originalProvider = TextDirectionHelper.KeyboardLayoutCultureProvider;
+        string layout = "00000409";
+        TextDirectionHelper.KeyboardLayoutCultureProvider = () => TextDirectionHelper.ParseWindowsKeyboardLayoutCulture (layout);
+
+        try
+        {
+            using IApplication app = Application.Create ();
+            app.Init (DriverRegistry.Names.ANSI);
+            using Runnable runnable = new ();
+            TextField field = new () { Width = fieldWidth };
+
+            if (explicitDirection)
+            {
+                field.TextDirection = TextDirection.LeftRight_TopBottom;
+            }
+
+            runnable.Add (field);
+            app.Begin (runnable);
+            field.SetFocus ();
+
+            Assert.True (field.NewKeyDownEvent (new Key ("A")));
+            Key graphemeKey = new (KeyCode.E) { AssociatedText = grapheme };
+            Assert.True (field.NewKeyDownEvent (graphemeKey));
+            Assert.True (field.NewKeyDownEvent (new Key ("B")));
+            string expectedText = $"A{grapheme}B";
+            Assert.Equal (expectedText, field.Text);
+            Assert.Equal (3, field.InsertionPoint);
+
+            string renderedGrapheme = grapheme.Normalize (NormalizationForm.FormC);
+            string [] ltrCells = graphemeWidth == 2 ? ["A", renderedGrapheme, " ", "B"] : ["A", renderedGrapheme, "B"];
+            AssertDraw (ltrCells, TextDirection.LeftRight_TopBottom);
+
+            layout = "00010401";
+            AssertDraw (ltrCells, TextDirection.LeftRight_TopBottom);
+            Assert.Equal (expectedText, field.Text);
+            Assert.Equal (3, field.InsertionPoint);
+
+            Assert.True (field.NewKeyDownEvent (new Key ("א")));
+            Assert.True (field.NewKeyDownEvent (new Key ("ב")));
+            expectedText += "אב";
+            string [] logicalCells = [.. ltrCells, "א", "ב"];
+            Assert.Equal (expectedText, field.Text);
+            Assert.Equal (5, field.InsertionPoint);
+            AssertDraw (explicitDirection ? logicalCells : [.. ltrCells, "ב", "א"], TextDirection.LeftRight_TopBottom);
+
+            Assert.True (field.NewKeyDownEvent (new Key ("C")));
+            Key rtlLayoutGraphemeKey = new (KeyCode.E) { AssociatedText = grapheme };
+            Assert.True (field.NewKeyDownEvent (rtlLayoutGraphemeKey));
+            Assert.Equal (expectedText + $"C{grapheme}", field.Text);
+            Assert.Equal (7, field.InsertionPoint);
+            Assert.True (field.NewKeyDownEvent (new Key ("D")));
+
+            expectedText += $"C{grapheme}D";
+            string [] rtlInputCells = graphemeWidth == 2 ? ["C", renderedGrapheme, " ", "D"] : ["C", renderedGrapheme, "D"];
+            string [] finalLogicalCells = [.. logicalCells, .. rtlInputCells];
+            Assert.Equal (expectedText, field.Text);
+            Assert.Equal (8, field.InsertionPoint);
+            string [] finalVisualCells = explicitDirection ? finalLogicalCells : [.. ltrCells, "ב", "א", .. rtlInputCells];
+            AssertDraw (finalVisualCells, TextDirection.LeftRight_TopBottom);
+
+            layout = "00000409";
+            AssertDraw (finalVisualCells, TextDirection.LeftRight_TopBottom);
+            Assert.Equal (expectedText, field.Text);
+            Assert.Equal (8, field.InsertionPoint);
+
+            void AssertDraw (string [] expectedCells, TextDirection direction)
+            {
+                app.LayoutAndDraw ();
+                Assert.Equal (direction, field.TextDirection);
+                IEnumerable<string> padding = Enumerable.Repeat (" ", fieldWidth - expectedCells.Length);
+                string [] expected = direction == TextDirection.RightLeft_TopBottom ? [.. padding, .. expectedCells] : [.. expectedCells, .. padding];
+                Cell [,] contents = app.Driver!.Contents!;
+                Assert.Equal (expected, Enumerable.Range (0, fieldWidth).Select (column => contents [0, column].Grapheme));
+            }
+        }
+        finally
+        {
+            TextDirectionHelper.KeyboardLayoutCultureProvider = originalProvider;
+        }
+    }
+
+    // Codex - GPT-6
+    [Fact]
+    public void RightToLeftDrawing_PreservesTypedOrderAndLeftToRightRuns ()
+    {
+        IDriver driver = CreateTestDriver ();
+        using TextField field = new ();
+        field.Driver = driver;
+        field.Width = 7;
+        field.TextDirection = TextDirection.RightLeft_TopBottom;
+        field.Layout ();
+        field.SetFocus ();
+
+        string [] input = ["א", "ב", "A", "B"];
+
+        foreach (string grapheme in input)
+        {
+            Assert.True (field.NewKeyDownEvent (new Key (grapheme)));
+        }
+
+        field.Draw ();
+
+        Assert.Equal ("אבAB", field.Text);
+        Assert.Equal (4, field.InsertionPoint);
+        Assert.Equal (new Point (5, 0), field.Cursor.Position);
+        Assert.Equal ("   ABבא", string.Concat (Enumerable.Range (0, 7).Select (column => driver.Contents! [0, column].Grapheme)));
+
+        Assert.True (field.NewKeyDownEvent (Key.Backspace));
+        Assert.Equal ("אבA", field.Text);
+    }
+
+    // Codex - GPT-6
+    [Theory]
+    [InlineData (3, 2)]
+    [InlineData (6, 0)]
+    public void RightToLeftDrawing_MapsMouseClicksToLogicalInsertionPoints (int column, int expected)
+    {
+        using TextField field = new ();
+        field.Driver = CreateTestDriver ();
+        field.Width = 7;
+        field.Height = 1;
+        field.TextDirection = TextDirection.RightLeft_TopBottom;
+        field.Layout ();
+        field.Text = "אבAB";
+        field.SetFocus ();
+        field.ClearAllSelection ();
+
+        Assert.Equal (7, field.Viewport.Width);
+        Assert.Equal (0, field.ScrollOffset);
+
+        Assert.True (field.NewMouseEvent (new Mouse { Position = new Point (column, 0), Flags = MouseFlags.LeftButtonClicked }));
+        Assert.Equal (expected, field.InsertionPoint);
+    }
+
+    // Codex - GPT-6
+    [Fact]
+    public void MixedText_FirstGraphemeCanBeSelectedWithKeyboardAndMouse ()
+    {
+        using TextField field = new ();
+        field.Driver = CreateTestDriver ();
+        field.Width = 8;
+        field.Text = "AאבB";
+        field.Layout ();
+        field.SetFocus ();
+
+        Assert.True (field.NewKeyDownEvent (Key.Home));
+        Assert.Equal (new Point (0, 0), field.Cursor.Position);
+        Assert.True (field.NewKeyDownEvent (Key.CursorRight.WithShift));
+        Assert.Equal ("A", field.SelectedText);
+
+        field.ClearAllSelection ();
+        Assert.True (field.NewMouseEvent (new Mouse { Position = new Point (0, 0), Flags = MouseFlags.LeftButtonPressed }));
+        Assert.Equal (0, field.InsertionPoint);
+        Assert.True (field.NewMouseEvent (new Mouse { Position = new Point (1, 0), Flags = MouseFlags.LeftButtonPressed | MouseFlags.PositionReport }));
+        Assert.Equal ("A", field.SelectedText);
+    }
+
+    // Codex - GPT-6
+    [Fact]
+    public void AutomaticDirection_EnglishSentenceKeepsTrailingPunctuationWithArabicLayout ()
+    {
+        Func<CultureInfo?>? originalProvider = TextDirectionHelper.KeyboardLayoutCultureProvider;
+        TextDirectionHelper.KeyboardLayoutCultureProvider = () => TextDirectionHelper.ParseWindowsKeyboardLayoutCulture ("00010401");
+
+        try
+        {
+            const string text = "TextField with test text. Unicode shouldn't ??AR??!";
+            IDriver driver = CreateTestDriver ();
+            using TextField field = new ();
+            field.Driver = driver;
+            field.Width = text.Length + 1;
+            field.Layout ();
+            field.SetFocus ();
+            Assert.Equal (TextDirection.RightLeft_TopBottom, field.TextDirection);
+            Assert.Equal (new Point (text.Length, 0), field.Cursor.Position);
+
+            field.Text = text;
+            field.Draw ();
+
+            Assert.Equal (TextDirection.LeftRight_TopBottom, field.TextDirection);
+            Assert.Equal (text, field.Text);
+            Assert.Equal (text, string.Concat (Enumerable.Range (0, text.Length).Select (column => driver.Contents! [0, column].Grapheme)));
+        }
+        finally
+        {
+            TextDirectionHelper.KeyboardLayoutCultureProvider = originalProvider;
+        }
+    }
+
+    // Codex - GPT-6
+    [Theory]
+    [InlineData (TextDirection.LeftRight_TopBottom, "AB", 1, 0)]
+    [InlineData (TextDirection.RightLeft_TopBottom, "אב", 6, 0)]
+    [InlineData (TextDirection.TopBottom_LeftRight, "AB", 0, 1)]
+    [InlineData (TextDirection.BottomTop_LeftRight, "אב", 0, 3)]
+    public void DirectionalCaret_UsesLeadingEdgeOfGrapheme (TextDirection direction, string text, int x, int y)
+    {
+        IDriver driver = CreateTestDriver ();
+        using TextField field = new ();
+        field.Driver = driver;
+        field.Width = 8;
+        field.Height = 5;
+        field.TextDirection = direction;
+        field.Text = text;
+        field.Layout ();
+        field.SetFocus ();
+
+        Assert.True (field.NewKeyDownEvent (Key.Home));
+        bool vertical = TextFormatter.IsVerticalDirection (direction);
+        bool reverse = RightToLeftText.IsReverseDirection (direction);
+        Key next = vertical ? Key.CursorDown : Key.CursorRight;
+        Assert.True (field.NewKeyDownEvent (next.WithShift));
+        Assert.Equal (text [..1], field.SelectedText);
+        Assert.Equal (new Point (x, y), field.Cursor.Position);
+
+        field.Draw ();
+        Point start = vertical ? new (0, reverse ? 4 : 0) : new (reverse ? 7 : 0, 0);
+        Assert.Equal (text [..1], driver.Contents! [start.Y, start.X].Grapheme);
+
+        Point adjacent = vertical ? new (0, reverse ? 3 : 1) : new (reverse ? 6 : 1, 0);
+        field.ClearAllSelection ();
+        Assert.True (field.NewMouseEvent (new Mouse { Position = start, Flags = MouseFlags.LeftButtonPressed }));
+        Assert.Equal (0, field.InsertionPoint);
+        Assert.True (field.NewMouseEvent (new Mouse { Position = adjacent, Flags = MouseFlags.LeftButtonPressed | MouseFlags.PositionReport }));
+        Assert.Equal (text [..1], field.SelectedText);
+    }
+
+    // Codex - GPT-6
+    [Theory]
+    [InlineData (TextDirection.RightLeft_TopBottom)]
+    [InlineData (TextDirection.RightLeft_BottomTop)]
+    [InlineData (TextDirection.BottomTop_LeftRight)]
+    [InlineData (TextDirection.BottomTop_RightLeft)]
+    public void RightToLeftCaret_TypingAndForwardArrowMoveTowardStartOfScreenAxis (TextDirection direction)
+    {
+        using TextField field = new ();
+        field.Driver = CreateTestDriver ();
+        field.Width = 6;
+        field.Height = 6;
+        field.TextDirection = direction;
+        field.Layout ();
+        field.SetFocus ();
+
+        bool vertical = TextFormatter.IsVerticalDirection (direction);
+        Key forward = vertical ? Key.CursorDown : Key.CursorRight;
+        Key backward = vertical ? Key.CursorUp : Key.CursorLeft;
+
+        AssertCaret (0, 5);
+        Assert.True (field.NewKeyDownEvent (new Key ("א")));
+        AssertCaret (1, 4);
+        Assert.True (field.NewKeyDownEvent (new Key ("ב")));
+        AssertCaret (2, 3);
+
+        Assert.True (field.NewKeyDownEvent (backward));
+        AssertCaret (1, 4);
+        Assert.True (field.NewKeyDownEvent (backward));
+        AssertCaret (0, 5);
+        Assert.True (field.NewKeyDownEvent (forward));
+        AssertCaret (1, 4);
+        Assert.True (field.NewKeyDownEvent (forward));
+        AssertCaret (2, 3);
+        Assert.Equal ("אב", field.Text);
+
+        void AssertCaret (int insertionPoint, int screenPosition)
+        {
+            Assert.Equal (insertionPoint, field.InsertionPoint);
+            Assert.Equal (vertical ? new Point (0, screenPosition) : new Point (screenPosition, 0), field.Cursor.Position);
+        }
+    }
+
+    // Codex - GPT-6
+    [Theory]
+    [InlineData (false)]
+    [InlineData (true)]
+    public void MixedTextCaret_TypingAndArrowsFollowLeftToRightRunAtBoundary (bool vertical)
+    {
+        IDriver driver = CreateTestDriver ();
+        using TextField field = new ();
+        field.Driver = driver;
+        field.Width = 8;
+        field.Height = 8;
+
+        if (vertical)
+        {
+            field.TextDirection = TextDirection.TopBottom_LeftRight;
+            field.UseAutomaticTextDirection ();
+        }
+
+        field.Text = "Aאב";
+        field.Layout ();
+        field.SetFocus ();
+        Key forward = vertical ? Key.CursorDown : Key.CursorRight;
+        Key backward = vertical ? Key.CursorUp : Key.CursorLeft;
+
+        Assert.True (field.NewKeyDownEvent (Key.Home));
+        Assert.True (field.NewKeyDownEvent (forward));
+        AssertCaret (1, 1);
+        Assert.True (field.NewKeyDownEvent (new Key ("B")));
+        AssertCaret (2, 2);
+        Assert.True (field.NewKeyDownEvent (backward));
+        AssertCaret (1, 1);
+        Assert.True (field.NewKeyDownEvent (forward));
+        AssertCaret (2, 2);
+        Assert.Equal ("ABאב", field.Text);
+
+        field.Draw ();
+        Cell [,] cells = driver.Contents!;
+        Assert.Equal ("ABבא", string.Concat (Enumerable.Range (0, 4)
+                                                       .Select (position => (vertical ? cells [position, 0] : cells [0, position]).Grapheme)));
+
+        void AssertCaret (int insertionPoint, int screenPosition)
+        {
+            Assert.Equal (insertionPoint, field.InsertionPoint);
+            Assert.Equal (vertical ? new Point (0, screenPosition) : new Point (screenPosition, 0), field.Cursor.Position);
+        }
+    }
+
+    // Codex - GPT-6
+    [Theory]
+    [InlineData (TextDirection.RightLeft_TopBottom)]
+    [InlineData (TextDirection.BottomTop_LeftRight)]
+    public void MixedTextCaret_ArrowsFollowLeftToRightRunInRightToLeftField (TextDirection direction)
+    {
+        using TextField field = new ();
+        field.Driver = CreateTestDriver ();
+        field.Width = 8;
+        field.Height = 8;
+        field.TextDirection = direction;
+        field.Text = "אבABגד";
+        field.Layout ();
+        field.SetFocus ();
+        bool vertical = TextFormatter.IsVerticalDirection (direction);
+        Key forward = vertical ? Key.CursorDown : Key.CursorRight;
+        Key backward = vertical ? Key.CursorUp : Key.CursorLeft;
+
+        field.InsertionPoint = 2;
+        AssertCaret (2, 4);
+        Assert.True (field.NewKeyDownEvent (forward));
+        AssertCaret (3, 5);
+        Assert.True (field.NewKeyDownEvent (forward));
+        AssertCaret (4, 3);
+        Assert.True (field.NewKeyDownEvent (backward));
+        AssertCaret (3, 5);
+
+        void AssertCaret (int insertionPoint, int screenPosition)
+        {
+            Assert.Equal (insertionPoint, field.InsertionPoint);
+            Assert.Equal (vertical ? new Point (0, screenPosition) : new Point (screenPosition, 0), field.Cursor.Position);
+        }
+    }
+
+    // Codex - GPT-6
+    [Theory]
+    [InlineData (false)]
+    [InlineData (true)]
+    public void MixedTextCaret_TraversesArabicAndDigitsInInputOrder (bool vertical)
+    {
+        const string text = "مرحبا123 بالعالم";
+        IDriver driver = CreateTestDriver ();
+        using TextField field = new ();
+        field.Driver = driver;
+        field.Width = 20;
+        field.Height = vertical ? 20 : 1;
+
+        if (vertical)
+        {
+            field.TextDirection = TextDirection.TopBottom_LeftRight;
+            field.UseAutomaticTextDirection ();
+        }
+
+        field.Text = text;
+        field.Layout ();
+        field.SetFocus ();
+        field.Draw ();
+        Assert.Equal (vertical ? TextDirection.BottomTop_LeftRight : TextDirection.RightLeft_TopBottom, field.TextDirection);
+        Key backward = vertical ? Key.CursorUp : Key.CursorLeft;
+        Key forward = vertical ? Key.CursorDown : Key.CursorRight;
+
+        Assert.True (field.NewKeyDownEvent (Key.End));
+
+        for (int index = text.Length - 1; index > 9; index--)
+        {
+            Assert.True (field.NewKeyDownEvent (backward));
+        }
+
+        for (int index = 9; index >= 4; index--)
+        {
+            AssertCaretOnGrapheme (backward, index);
+        }
+
+        for (int index = 5; index <= 9; index++)
+        {
+            AssertCaretOnGrapheme (forward, index);
+        }
+
+        Assert.Equal (text, field.Text);
+
+        void AssertCaretOnGrapheme (Key key, int index)
+        {
+            Assert.True (field.NewKeyDownEvent (key));
+            Assert.Equal (index, field.InsertionPoint);
+            Point cursor = Assert.IsType<Point> (field.Cursor.Position);
+            Assert.Equal (text [index].ToString (), driver.Contents! [cursor.Y, cursor.X].Grapheme);
+        }
+    }
+
+    [Theory]
+    [InlineData (false)]
+    [InlineData (true)]
+    public void AutomaticLtrMixedText_ArrowsFollowGraphemeOrderAndUseTrailingEdges (bool vertical)
+    {
+        const string text = "ABC אבג 123 😀 👩‍💻";
+        IDriver driver = CreateTestDriver ();
+        using TextField field = new ();
+        field.Driver = driver;
+        field.Width = 20;
+        field.Height = vertical ? 20 : 1;
+        field.TextDirection = vertical ? TextDirection.TopBottom_LeftRight : TextDirection.LeftRight_TopBottom;
+        field.UseAutomaticTextDirection ();
+        field.Text = text;
+        field.Layout ();
+        field.SetFocus ();
+        field.Draw ();
+        Key forward = vertical ? Key.CursorDown : Key.CursorRight;
+        Key backward = vertical ? Key.CursorUp : Key.CursorLeft;
+        // After ABC and the space, the caret follows alef, bet and gimel along
+        // their left (or top) edges, then follows the digits and emoji along
+        // their right (or bottom) edges.
+        (int Index, int Cell) [] stops =
+        [
+            (0, 0), (1, 1), (2, 2), (3, 3), (4, 4), (5, 10), (6, 9), (7, 8),
+            (9, 5), (10, 6), (11, 7), (12, 12),
+            (13, vertical ? 13 : 14), (14, vertical ? 14 : 15), (15, vertical ? 15 : 17)
+        ];
+
+        Assert.Equal ("א", (vertical ? driver.Contents! [10, 0] : driver.Contents! [0, 10]).Grapheme);
+        Assert.Equal ("1", (vertical ? driver.Contents! [4, 0] : driver.Contents! [0, 4]).Grapheme);
+        Assert.True (field.NewKeyDownEvent (Key.Home));
+        AssertStop (stops [0]);
+
+        foreach ((int Index, int Cell) stop in stops.Skip (1))
+        {
+            Assert.True (field.NewKeyDownEvent (forward));
+            AssertStop (stop);
+        }
+
+        field.NewKeyDownEvent (forward);
+        AssertStop (stops [^1]);
+
+        foreach ((int Index, int Cell) stop in stops.Reverse ().Skip (1))
+        {
+            Assert.True (field.NewKeyDownEvent (backward));
+            AssertStop (stop);
+        }
+
+        field.NewKeyDownEvent (backward);
+        AssertStop (stops [0]);
+        Assert.Equal (text, field.Text);
+
+        field.InsertionPoint = 7;
+        Assert.True (field.NewKeyDownEvent (forward.WithShift));
+        AssertStop ((8, 7));
+        Assert.Equal (" ", field.SelectedText);
+
+        void AssertStop ((int Index, int Cell) stop)
+        {
+            Assert.Equal (stop.Index, field.InsertionPoint);
+            Assert.Equal (vertical ? new Point (0, stop.Cell) : new Point (stop.Cell, 0), field.Cursor.Position);
+        }
+    }
+
     [Fact]
     public void Cancel_TextChanging_ThenBackspace ()
     {
@@ -940,7 +1694,10 @@ public class TextFieldTests (ITestOutputHelper output) : TestDriverBase
     {
         IDriver driver = CreateTestDriver ();
 
-        TextField tf = new () { Width = 10, Text = "\u001B[" };
+        using TextField tf = new ();
+        tf.Width = 10;
+        tf.TextDirection = TextDirection.LeftRight_TopBottom;
+        tf.Text = "\u001B[";
         tf.Driver = driver;
         tf.SetRelativeLayout (new Size (10, 1));
         tf.SetFocus ();
@@ -1487,6 +2244,7 @@ public class TextFieldTests (ITestOutputHelper output) : TestDriverBase
         using Runnable runnable = new ();
 
         TextField textField = new () { Width = 10 };
+        textField.TextDirection = TextDirection.LeftRight_TopBottom;
         runnable.Add (textField);
         app.Begin (runnable);
         textField.SetFocus ();

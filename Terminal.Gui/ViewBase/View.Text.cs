@@ -75,6 +75,7 @@ public partial class View // Text Property APIs
             }
 
             _text = value;
+            ResolveAutomaticTextDirection ();
             UpdateTextFormatterText ();
 
             if (TryRedrawWithoutLayout ())
@@ -105,6 +106,7 @@ public partial class View // Text Property APIs
     protected void SetTextDirect (string value)
     {
         _text = value;
+        ResolveAutomaticTextDirection ();
         UpdateTextFormatterText ();
         SetNeedsLayout ();
     }
@@ -265,23 +267,110 @@ public partial class View // Text Property APIs
         }
     }
 
+    private TextDirection? _automaticTextDirection;
+    private TextDirection _keyboardTextDirection;
+
+    internal bool UsesAutomaticTextDirection => _automaticTextDirection == TextFormatter.Direction;
+
     /// <summary>
     ///     Gets or sets the direction of the View's <see cref="Text"/>. Changing this property will redisplay the
     ///     <see cref="View"/>.
     /// </summary>
     /// <remarks>
     ///     <para>
+    ///         In right-to-left and bottom-to-top directions, text starts at the right or bottom edge by default.
+    ///         Left-to-right runs retain their input order within the rendered text.
+    ///     </para>
+    ///     <para>
+    ///         Until this property is set, the first strong Unicode bidirectional character determines the direction.
+    ///         Empty text and text without strong characters follow the active Windows keyboard layout when available,
+    ///         or the thread culture fallback. On Windows, layout switches are applied on the next draw pass.
+    ///     </para>
+    ///     <para>
     ///         <see cref="View.Width"/> or <see cref="View.Height"/> are using <see cref="DimAutoStyle.Text"/>, the
     ///         <see cref="GetContentSize ()"/> will be adjusted to fit the text.
     ///     </para>
     /// </remarks>
     /// <value>The text direction.</value>
-    public TextDirection TextDirection { get => TextFormatter.Direction; set => UpdateTextDirection (value); }
+    public TextDirection TextDirection
+    {
+        get => TextFormatter.Direction;
+        set
+        {
+            _automaticTextDirection = null;
+            TextFormatter.UseAutomaticDirection = false;
+            UpdateTextDirection (value);
+        }
+    }
+
+    internal void UseAutomaticTextDirection ()
+    {
+        _automaticTextDirection = TextFormatter.Direction;
+        RefreshAutomaticTextDirection (TextDirectionHelper.GetDefaultTextDirection ());
+        SetNeedsDraw ();
+    }
+
+    internal void RefreshAutomaticTextDirection (TextDirection direction, bool includeSubViews = false)
+    {
+        _keyboardTextDirection = direction;
+        TextDirection oldDirection = TextFormatter.Direction;
+        ResolveAutomaticTextDirection ();
+
+        if (TextFormatter.Direction != oldDirection)
+        {
+            SetNeedsDraw ();
+        }
+
+        if (!includeSubViews)
+        {
+            return;
+        }
+
+        foreach (View subView in InternalSubViews)
+        {
+            subView.RefreshAutomaticTextDirection (direction, includeSubViews: true);
+        }
+    }
+
+    private void ResolveAutomaticTextDirection ()
+    {
+        if (!UsesAutomaticTextDirection)
+        {
+            _automaticTextDirection = null;
+            TextFormatter.UseAutomaticDirection = false;
+
+            return;
+        }
+
+        bool reverse = RightToLeftText.GetAutomaticDirection (_text, _keyboardTextDirection) == TextDirection.RightLeft_TopBottom;
+        TextDirection direction = TextFormatter.Direction switch
+        {
+            TextDirection.TopBottom_LeftRight or TextDirection.BottomTop_LeftRight =>
+                reverse ? TextDirection.BottomTop_LeftRight : TextDirection.TopBottom_LeftRight,
+            TextDirection.TopBottom_RightLeft or TextDirection.BottomTop_RightLeft =>
+                reverse ? TextDirection.BottomTop_RightLeft : TextDirection.TopBottom_RightLeft,
+            TextDirection.LeftRight_BottomTop or TextDirection.RightLeft_BottomTop =>
+                reverse ? TextDirection.RightLeft_BottomTop : TextDirection.LeftRight_BottomTop,
+            _ => reverse ? TextDirection.RightLeft_TopBottom : TextDirection.LeftRight_TopBottom
+        };
+        _automaticTextDirection = direction;
+        TextFormatter.Direction = direction;
+        TextFormatter.UseAutomaticDirection = true;
+    }
 
     /// <summary>
     ///     Gets or sets the <see cref="Text.TextFormatter"/> used to format <see cref="Text"/>.
     /// </summary>
-    public TextFormatter TextFormatter { get; init; } = new ();
+    public TextFormatter TextFormatter
+    {
+        get;
+        init
+        {
+            field = value;
+            field.UseDirectionalRuns = true;
+            field.NeedsFormat = true;
+        }
+    } = new () { UseDirectionalRuns = true };
 
     /// <summary>
     ///     Gets or sets how the View's <see cref="Text"/> is aligned vertically when drawn. Changing this property will
@@ -371,7 +460,9 @@ public partial class View // Text Property APIs
     private void SetupText ()
     {
         Text = string.Empty;
-        TextDirection = TextDirection.LeftRight_TopBottom;
+        _keyboardTextDirection = TextDirectionHelper.GetDefaultTextDirection ();
+        _automaticTextDirection = TextFormatter.Direction;
+        ResolveAutomaticTextDirection ();
     }
 
     private void UpdateTextDirection (TextDirection newDirection)

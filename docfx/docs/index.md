@@ -46,6 +46,7 @@ Welcome to the Terminal.Gui documentation! This comprehensive guide covers every
 - [Scheme](~/docs/scheme.md) - Color schemes, styling, and visual theming
 - [Scrolling](~/docs/scrolling.md) - Built-in scrolling, virtual content areas, and scroll bars
 - [TableView](~/docs/tableview.md) - Table view component, data binding, and column management
+- [Text direction](~/docs/View.md#text-direction) - Automatic and explicit direction, bidirectional runs, and grapheme-aware rendering
 - [TreeView](~/docs/treeview.md) - Tree view component, hierarchical data, and node management
 - [View](~/docs/View.md) - Base view class, view hierarchy, and core view functionality
 
