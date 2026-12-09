@@ -53,6 +53,22 @@ public class AddRuneTests (ITestOutputHelper output) : TestDriverBase
         driver.Dispose ();
     }
 
+    // Codex - GPT-6
+    [Theory]
+    [InlineData ("\uFEFF")] // Byte order mark
+    [InlineData ("\u200B")] // Zero-width space
+    [InlineData ("\u2060")] // Word joiner
+    public void AddStr_Preserves_ZeroWidth_Format_Character_As_Separate_Grapheme (string formatCharacter)
+    {
+        using IDriver driver = CreateTestDriver ();
+
+        driver.AddStr ($"A{formatCharacter}B");
+
+        Assert.Equal ("A", driver.Contents! [0, 0].Grapheme);
+        Assert.Equal (formatCharacter, driver.Contents [0, 1].Grapheme);
+        Assert.Equal ("B", driver.Contents [0, 2].Grapheme);
+    }
+
     [Fact]
     public void AddRune_InvalidLocation_DoesNothing ()
     {

@@ -8,6 +8,106 @@ namespace TextTests;
 
 public class TextFormatterDrawTests (ITestOutputHelper output) : TestDriverBase
 {
+    // Codex - GPT-6
+    [Theory]
+    [InlineData ("\u200B")]
+    [InlineData ("\u2060")]
+    [InlineData ("\uFEFF")]
+    public void Draw_LineBreakControl_DoesNotOccupyAColumn (string control)
+    {
+        using IDriver driver = CreateTestDriver ();
+        TextFormatter formatter = new () { Text = $"A{control}B", ConstrainToWidth = 2, ConstrainToHeight = 1 };
+
+        formatter.Draw (driver, new (0, 0, 2, 1), Attribute.Default, Attribute.Default);
+
+        Assert.Equal ("A", driver.Contents! [0, 0].Grapheme);
+        Assert.Equal ("B", driver.Contents [0, 1].Grapheme);
+    }
+
+    // Codex - GPT-6
+    [Theory]
+    [InlineData ("\u200B")]
+    [InlineData ("\u2060")]
+    [InlineData ("\uFEFF")]
+    public void Draw_LineBreakControl_Between_Wide_Emoji_Preserves_Cell_Positions (string control)
+    {
+        using IDriver driver = CreateTestDriver ();
+        TextFormatter formatter = new () { Text = $"🍎{control}👩‍👧B", ConstrainToWidth = 5, ConstrainToHeight = 1 };
+
+        formatter.Draw (driver, new (0, 0, 5, 1), Attribute.Default, Attribute.Default);
+
+        Assert.Equal ("🍎", driver.Contents! [0, 0].Grapheme);
+        Assert.Equal ("👩‍👧", driver.Contents [0, 2].Grapheme);
+        Assert.Equal ("B", driver.Contents [0, 4].Grapheme);
+    }
+
+    // Codex - GPT-6
+    [Theory]
+    [InlineData ("go 🍎👩‍👧B", "go", "🍎👩‍👧B")]
+    [InlineData ("go 🍎\u200B👩‍👧B", "go 🍎", "👩‍👧B")]
+    [InlineData ("go 🍎-👩‍👧B", "go 🍎-", "👩‍👧B")]
+    [InlineData ("go 🍎-\u2060👩‍👧B", "go", "🍎-👩‍👧B")]
+    [InlineData ("go 🍎-\uFEFF👩‍👧B", "go", "🍎-👩‍👧B")]
+    public void Format_LineBreakControls_Wrap_Without_Splitting_Wide_Emoji (string text, string firstLine, string secondLine)
+    {
+        TextFormatter formatter = new () { Text = text, ConstrainToWidth = 6 };
+
+        Assert.Equal ([firstLine, secondLine], formatter.GetLines ());
+    }
+
+    // Codex - GPT-6
+    [Theory]
+    [InlineData ("softwrapping", "softwrappi", "ng")]
+    [InlineData ("soft\u200Bwrapping", "soft", "wrapping")]
+    [InlineData ("red blue green", "red blue", "green")]
+    [InlineData ("red blue \u2060green", "red", "blue green")]
+    [InlineData ("red blue \uFEFFgreen", "red", "blue green")]
+    public void Format_LineBreakControls_ChangeWrapOpportunity (string text, string firstLine, string secondLine)
+    {
+        TextFormatter formatter = new () { Text = text, ConstrainToWidth = 10 };
+
+        Assert.Equal ([firstLine, secondLine], formatter.GetLines ());
+    }
+
+    // Codex - GPT-6
+    [Theory]
+    [InlineData (6, "use re-entry", "use", "re-", "entry")]
+    [InlineData (7, "use re-entry", "use re-", "entry")]
+    [InlineData (9, "use re-entry", "use re-", "entry")]
+    [InlineData (10, "use re-entry", "use re-", "entry")]
+    [InlineData (6, "use re-\u2060entry", "use", "re-ent", "ry")]
+    [InlineData (7, "use re-\u2060entry", "use", "re-entr", "y")]
+    [InlineData (9, "use re-\u2060entry", "use", "re-entry")]
+    [InlineData (10, "use re-\u2060entry", "use", "re-entry")]
+    [InlineData (6, "use re-\uFEFFentry", "use", "re-ent", "ry")]
+    [InlineData (7, "use re-\uFEFFentry", "use", "re-entr", "y")]
+    [InlineData (9, "use re-\uFEFFentry", "use", "re-entry")]
+    [InlineData (10, "use re-\uFEFFentry", "use", "re-entry")]
+    [InlineData (9, "use re\u2060-entry", "use re-", "entry")]
+    public void Format_PlainHyphen_AllowsBreakUnlessFollowedByWordJoiner (int width, string text, params string [] expectedLines)
+    {
+        TextFormatter formatter = new () { Text = text, ConstrainToWidth = width };
+
+        Assert.Equal (expectedLines, formatter.GetLines ());
+    }
+
+    // Codex - GPT-6
+    [Theory]
+    [InlineData (7, "value -42", "value", "-42")]
+    [InlineData (6, "use -flag", "use", "-flag")]
+    [InlineData (7, "run --help", "run", "--help")]
+    [InlineData (5, "go --👩‍👧", "go", "--👩‍👧")]
+    [InlineData (7, "run --help\u2060", "run", "--help")]
+    [InlineData (7, "value -42\u2060", "value", "-42")]
+    [InlineData (6, "use -flag\uFEFF", "use", "-flag")]
+    [InlineData (6, "use\u200B-flag", "use", "-flag")]
+    public void Format_LeadingHyphen_StaysWithToken (int width, string text, string firstLine, string secondLine)
+    {
+        TextFormatter formatter = new () { Text = text, ConstrainToWidth = width };
+
+        Assert.Equal ([firstLine, secondLine], formatter.GetLines ());
+    }
+
     public static IEnumerable<object []> CMGlyphs =>
         new List<object []> { new object [] { $"{Glyphs.LeftBracket} Say Hello 你 {Glyphs.RightBracket}", 16, 15 } };
 
