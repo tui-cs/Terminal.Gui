@@ -60,7 +60,15 @@ internal static class RightToLeftText
 
         for (int index = 0; index < count; index++)
         {
-            bool? direction = GetDirection (graphemes [start + index], out bool number);
+            int logicalIndex = start + index;
+            bool? direction = GetDirection (graphemes [logicalIndex], out bool number);
+
+            if (direction is null && index > 0 && index < count - 1
+                && IsNumericSeparator (graphemes [logicalIndex], graphemes [logicalIndex - 1], graphemes [logicalIndex + 1]))
+            {
+                direction = false;
+                number = true;
+            }
 
             if (direction is null)
             {
@@ -113,6 +121,15 @@ internal static class RightToLeftText
             }
         }
     }
+
+    // Keep decimal and grouping punctuation inside a run of matching decimal digits.
+    private static bool IsNumericSeparator (string separator, string before, string after) =>
+        separator is "." or "," or "\u066B" or "\u066C"
+        && Rune.TryGetRuneAt (before, 0, out Rune left)
+        && Rune.TryGetRuneAt (after, 0, out Rune right)
+        && Rune.GetUnicodeCategory (left) == UnicodeCategory.DecimalDigitNumber
+        && Rune.GetUnicodeCategory (right) == UnicodeCategory.DecimalDigitNumber
+        && left.Value - (int)Rune.GetNumericValue (left) == right.Value - (int)Rune.GetNumericValue (right);
 
     private static bool? GetDirection (string grapheme, out bool number)
     {

@@ -221,6 +221,35 @@ public class TextFieldTests (ITestOutputHelper output) : TestDriverBase
     }
 
     // Codex - GPT-6
+    [Theory]
+    [InlineData (false, "A אב 12.34 Z", "A 12.34 בא Z")]
+    [InlineData (true, "A אב 12.34 Z", "A 12.34 בא Z")]
+    [InlineData (false, "A سلام ١٢٫٣٤ Z", "A ١٢٫٣٤ مالس Z")]
+    [InlineData (true, "A سلام ١٢٫٣٤ Z", "A ١٢٫٣٤ مالس Z")]
+    [InlineData (false, "A אב 1,234.56 Z", "A 1,234.56 בא Z")]
+    [InlineData (true, "A אב 1,234.56 Z", "A 1,234.56 בא Z")]
+    [InlineData (false, "A سلام ١٬٢٣٤٫٥٦ Z", "A ١٬٢٣٤٫٥٦ مالس Z")]
+    [InlineData (true, "A سلام ١٬٢٣٤٫٥٦ Z", "A ١٬٢٣٤٫٥٦ مالس Z")]
+    [InlineData (false, "A 12.34 אב Z", "A 12.34 בא Z")]
+    [InlineData (true, "A 12.34 אב Z", "A 12.34 בא Z")]
+    [InlineData (false, "A אב 12;34 Z", "A 34;12 בא Z")]
+    [InlineData (true, "A אב 12;34 Z", "A 34;12 בא Z")]
+    public void DecimalDisplayPreservesNumericValue (bool useTextField, string text, string expected)
+    {
+        using View view = useTextField ? new TextField () : new View ();
+        IDriver driver = CreateTestDriver ();
+        view.Driver = driver;
+        view.Width = text.Length + 1;
+        view.Height = 1;
+        view.Text = text;
+        view.Layout ();
+        view.Draw ();
+
+        Assert.Equal (text, view.Text);
+        Assert.Equal (expected, string.Concat (Enumerable.Range (0, expected.Length).Select (column => driver.Contents! [0, column].Grapheme)));
+    }
+
+    // Codex - GPT-6
     [Fact]
     public void MixedTextSelection_CopiesLogicalOrderWhenScrolled ()
     {
