@@ -1776,7 +1776,16 @@ public class TextFormatter
     {
         for (int index = text.IndexOf ('-'); index >= 0 && index + 1 < text.Length; index = text.IndexOf ('-', index + 1))
         {
-            if (index > 0 && !IsHyphenTokenBoundary (text [index - 1]) && !char.IsWhiteSpace (text [index + 1]))
+            int runStart = index;
+
+            while (index + 1 < text.Length && text [index + 1] == '-')
+            {
+                index++;
+            }
+
+            if (runStart > 0
+                && !IsHyphenTokenBoundary (text [runStart - 1])
+                && (index > runStart || (index + 1 < text.Length && !char.IsWhiteSpace (text [index + 1]))))
             {
                 return true;
             }
@@ -1791,6 +1800,23 @@ public class TextFormatter
     {
         List<string> lines = [];
         List<string> graphemes = [.. GraphemeHelper.GetGraphemes (text)];
+        bool [] internalHyphens = new bool [graphemes.Count];
+        bool hasTokenPrefix = false;
+
+        for (int index = 0; index < graphemes.Count; index++)
+        {
+            string grapheme = graphemes [index];
+
+            if (grapheme == "-")
+            {
+                internalHyphens [index] = hasTokenPrefix;
+
+                continue;
+            }
+
+            hasTokenPrefix = !IsHyphenTokenBoundary (grapheme [^1]);
+        }
+
         int start = 0;
 
         while (start < graphemes.Count && width > 0)
@@ -1805,10 +1831,8 @@ public class TextFormatter
                 string grapheme = graphemes [end];
                 int nextColumns = GetStringWidth (grapheme, tabWidth, textWidth: columns);
                 bool discardAtBreak = grapheme == "\u200B" || !preserveTrailingSpaces && grapheme == " ";
-                bool hyphenBreak = grapheme == "-"
-                                   && end > 0
+                bool hyphenBreak = internalHyphens [end]
                                    && end + 1 < graphemes.Count
-                                   && !IsHyphenTokenBoundary (graphemes [end - 1] [^1])
                                    && !char.IsWhiteSpace (graphemes [end + 1], 0);
 
                 if ((hyphenBreak || grapheme is " " or "\u200B" or "\t")
