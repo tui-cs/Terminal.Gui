@@ -94,16 +94,22 @@ public sealed class LineBreakControls : Scenario
                      ("Plain text", "softwrapping"),
                      ("Zero-width space", "soft\u200Bwrapping"),
                      ("URL with break points", "https://\u200Bexample.io\u200B/docs/\u200Bquickstart"),
-                     ("Break after hyphen", "use re-\u200Bentry"));
+                     ("Break after hyphen", "use re-\u200Bentry"),
+                     ("Plain emoji", "ready 🍎👩‍👧B"),
+                     ("Emoji with U+200B", "ready 🍎\u200B👩‍👧B"));
             SetRows (wordJoiner,
                      ("Ordinary spaces", "red blue green"),
                      ("Joiner before green", "red blue \u2060green"),
                      ("Plain hyphen", "use re-entry"),
-                     ("Joiner after hyphen", "use re-\u2060entry"));
+                     ("Joiner after hyphen", "use re-\u2060entry"),
+                     ("Emoji with plain hyphen", "ready 🍎-👩‍👧B"),
+                     ("Emoji with U+2060", "ready 🍎-\u2060👩‍👧B"));
             SetRows (legacyNoBreakSpace,
                      ("Plain hyphen", "use re-entry"),
                      ("Word joiner (U+2060)", "use re-\u2060entry"),
-                     ("Legacy no-break space", "use re-\uFEFFentry"));
+                     ("Legacy no-break space", "use re-\uFEFFentry"),
+                     ("Emoji with plain hyphen", "ready 🍎-👩‍👧B"),
+                     ("Emoji with U+FEFF", "ready 🍎-\uFEFF👩‍👧B"));
         }
 
         void SetRows (TableView table, params (string Name, string Text) [] samples)
