@@ -7,30 +7,23 @@ namespace Terminal.Gui.Text;
 ///     Provides text formatting. Supports <see cref="View.HotKey"/>s, horizontal and vertical alignment, text direction,
 ///     multiple lines, and word-based line wrap.
 /// </summary>
+/// <remarks>
+///     Zero-width space (U+200B), word joiner (U+2060), and zero-width no-break space (U+FEFF)
+///     do not occupy cells in formatted output. During horizontal word wrap, zero-width space and
+///     hyphen-minus (U+002D) add wrap opportunities. The joiners suppress adjacent wrap opportunities.
+/// </remarks>
 public class TextFormatter
 {
     // Utilized in CRLF related helper methods for faster newline char index search.
     private static readonly SearchValues<char> NewlineSearchValues = SearchValues.Create (['\r', '\n']);
+    private static readonly SearchValues<char> LineBreakControls = SearchValues.Create (['\u200B', '\u2060', '\uFEFF']);
 
-    private Key _hotKey = new ();
-    private int _hotKeyPos = -1;
     private List<string> _lines = new ();
-    private bool _multiLine;
-    private bool _preserveTrailingSpaces;
-    private int _tabWidth = 4;
     private string? _text;
-    private Alignment _textAlignment = Alignment.Start;
-    private TextDirection _textDirection;
-    private Alignment _textVerticalAlignment = Alignment.Start;
-    private bool _wordWrap = true;
 
     /// <summary>Get or sets the horizontal text alignment.</summary>
     /// <value>The text alignment.</value>
-    public Alignment Alignment
-    {
-        get => _textAlignment;
-        set => _textAlignment = EnableNeedsFormat (value);
-    }
+    public Alignment Alignment { get; set => field = EnableNeedsFormat (value); } = Alignment.Start;
 
     /// <summary>
     ///     Gets the cursor position of the <see cref="HotKey"/>. If the <see cref="HotKey"/> is defined, the cursor will
@@ -40,11 +33,7 @@ public class TextFormatter
 
     /// <summary>Gets or sets the text-direction.</summary>
     /// <value>The text direction.</value>
-    public TextDirection Direction
-    {
-        get => _textDirection;
-        set => _textDirection = EnableNeedsFormat (value);
-    }
+    public TextDirection Direction { get; set => field = EnableNeedsFormat (value); }
 
     /// <summary>Draws the text held by <see cref="TextFormatter"/> to <see cref="IDriver"/> using the colors specified.</summary>
     /// <remarks>
@@ -156,13 +145,13 @@ public class TextFormatter
                     {
                         int runesWidth = GetColumnsRequiredForVerticalText (linesFormatted, line, linesFormatted.Count - line, TabWidth);
                         x = screen.Right - runesWidth;
-                        CursorPosition = screen.Width - runesWidth + (_hotKeyPos > -1 ? _hotKeyPos : 0);
+                        CursorPosition = screen.Width - runesWidth + (HotKeyPos > -1 ? HotKeyPos : 0);
                     }
                     else
                     {
                         int runesWidth = strings.GetColumns ();
                         x = screen.Right - runesWidth;
-                        CursorPosition = screen.Width - runesWidth + (_hotKeyPos > -1 ? _hotKeyPos : 0);
+                        CursorPosition = screen.Width - runesWidth + (HotKeyPos > -1 ? HotKeyPos : 0);
                     }
                 }
                 else if (Alignment is Alignment.Start)
@@ -179,7 +168,7 @@ public class TextFormatter
                         x = screen.Left;
                     }
 
-                    CursorPosition = _hotKeyPos > -1 ? _hotKeyPos : 0;
+                    CursorPosition = HotKeyPos > -1 ? HotKeyPos : 0;
                 }
                 else if (Alignment is Alignment.Fill)
                 {
@@ -202,7 +191,7 @@ public class TextFormatter
                         x = screen.Left;
                     }
 
-                    CursorPosition = _hotKeyPos > -1 ? _hotKeyPos : 0;
+                    CursorPosition = HotKeyPos > -1 ? HotKeyPos : 0;
                 }
                 else if (Alignment is Alignment.Center)
                 {
@@ -212,14 +201,14 @@ public class TextFormatter
                         int linesWidth = GetColumnsRequiredForVerticalText (linesFormatted, 0, line, TabWidth);
                         x = screen.Left + linesWidth + (screen.Width - runesWidth) / 2;
 
-                        CursorPosition = (screen.Width - runesWidth) / 2 + (_hotKeyPos > -1 ? _hotKeyPos : 0);
+                        CursorPosition = (screen.Width - runesWidth) / 2 + (HotKeyPos > -1 ? HotKeyPos : 0);
                     }
                     else
                     {
                         int runesWidth = strings.GetColumns ();
                         x = screen.Left + (screen.Width - runesWidth) / 2;
 
-                        CursorPosition = (screen.Width - runesWidth) / 2 + (_hotKeyPos > -1 ? _hotKeyPos : 0);
+                        CursorPosition = (screen.Width - runesWidth) / 2 + (HotKeyPos > -1 ? HotKeyPos : 0);
                     }
                 }
                 else
@@ -627,11 +616,35 @@ public class TextFormatter
         int width = ConstrainToWidth ?? int.MaxValue;
         int height = ConstrainToHeight ?? int.MaxValue;
 
-        if (FindHotKey (_text!, HotKeySpecifier, out _hotKeyPos, out Key newHotKey))
+        bool foundHotKey = FindHotKey (_text!, HotKeySpecifier, out int hotKeyPos, out Key newHotKey);
+        HotKeyPos = hotKeyPos;
+
+        if (foundHotKey)
         {
             HotKey = newHotKey;
-            text = RemoveHotKeySpecifier (Text, _hotKeyPos, HotKeySpecifier);
-            text = ReplaceHotKeyWithTag (text, _hotKeyPos);
+            text = RemoveHotKeySpecifier (Text, HotKeyPos, HotKeySpecifier);
+            text = ReplaceHotKeyWithTag (text, HotKeyPos);
+
+            if (text.AsSpan ().ContainsAny (LineBreakControls))
+            {
+                int sourcePosition = 0;
+                int controlsBeforeHotKey = 0;
+
+                foreach (Rune rune in text.EnumerateRunes ())
+                {
+                    if (sourcePosition++ == HotKeyPos)
+                    {
+                        break;
+                    }
+
+                    if (rune.Value is '\u200B' or '\u2060' or '\uFEFF')
+                    {
+                        controlsBeforeHotKey++;
+                    }
+                }
+
+                HotKeyPos -= controlsBeforeHotKey;
+            }
         }
 
         if (IsVerticalDirection (Direction))
@@ -796,27 +809,23 @@ public class TextFormatter
     /// <summary>Gets or sets the hot key. Fires the <see cref="HotKeyChanged"/> event.</summary>
     public Key HotKey
     {
-        get => _hotKey;
+        get;
         internal set
         {
-            if (_hotKey != value)
+            if (field != value)
             {
-                Key oldKey = _hotKey;
-                _hotKey = value;
+                Key oldKey = field;
+                field = value;
                 HotKeyChanged?.Invoke (this, new (oldKey, value));
             }
         }
-    }
+    } = new ();
 
     /// <summary>Event invoked when the <see cref="HotKey"/> is changed.</summary>
     public event EventHandler<KeyChangedEventArgs>? HotKeyChanged;
 
     /// <summary>The position in the text of the hot key. The hot key will be rendered using the hot color.</summary>
-    public int HotKeyPos
-    {
-        get => _hotKeyPos;
-        internal set => _hotKeyPos = value;
-    }
+    public int HotKeyPos { get; internal set => field = value; } = -1;
 
     /// <summary>
     ///     The specifier character for the hot key (e.g. '_'). Set to '\xffff' to disable hot key support for this View
@@ -826,11 +835,7 @@ public class TextFormatter
 
     /// <summary>Gets or sets a value indicating whether multi line is allowed.</summary>
     /// <remarks>Multi line is ignored if <see cref="WordWrap"/> is <see langword="true"/>.</remarks>
-    public bool MultiLine
-    {
-        get => _multiLine;
-        set => _multiLine = EnableNeedsFormat (value);
-    }
+    public bool MultiLine { get; set => field = EnableNeedsFormat (value); }
 
     /// <summary>Gets or sets whether the <see cref="TextFormatter"/> needs to format the text.</summary>
     /// <remarks>
@@ -846,11 +851,7 @@ public class TextFormatter
     ///     <see cref="TextFormatter.WordWrap"/> is enabled. If <see langword="true"/> trailing spaces at the end of wrapped
     ///     lines will be removed when <see cref="Text"/> is formatted for display. The default is <see langword="false"/>.
     /// </summary>
-    public bool PreserveTrailingSpaces
-    {
-        get => _preserveTrailingSpaces;
-        set => _preserveTrailingSpaces = EnableNeedsFormat (value);
-    }
+    public bool PreserveTrailingSpaces { get; set => field = EnableNeedsFormat (value); }
 
     /// <summary>
     ///     Gets or sets whether tabs will be preserved, considering the tab width or replaced with spaces.
@@ -860,11 +861,7 @@ public class TextFormatter
     public bool PreserveTabs { get; set => field = EnableNeedsFormat (value); }
 
     /// <summary>Gets or sets the number of columns used for a tab.</summary>
-    public int TabWidth
-    {
-        get => _tabWidth;
-        set => _tabWidth = EnableNeedsFormat (value);
-    }
+    public int TabWidth { get; set => field = EnableNeedsFormat (value); } = 4;
 
     /// <summary>The text to be formatted. This string is never modified.</summary>
     public string Text
@@ -875,18 +872,10 @@ public class TextFormatter
 
     /// <summary>Gets or sets the vertical text-alignment.</summary>
     /// <value>The text vertical alignment.</value>
-    public Alignment VerticalAlignment
-    {
-        get => _textVerticalAlignment;
-        set => _textVerticalAlignment = EnableNeedsFormat (value);
-    }
+    public Alignment VerticalAlignment { get; set => field = EnableNeedsFormat (value); } = Alignment.Start;
 
     /// <summary>Gets or sets whether word wrap will be used to fit <see cref="Text"/> to <see cref="ConstrainToSize"/>.</summary>
-    public bool WordWrap
-    {
-        get => _wordWrap;
-        set => _wordWrap = EnableNeedsFormat (value);
-    }
+    public bool WordWrap { get; set => field = EnableNeedsFormat (value); } = true;
 
     /// <summary>Sets <see cref="NeedsFormat"/> to <see langword="true"/> and returns the value.</summary>
     /// <typeparam name="T"></typeparam>
@@ -1549,7 +1538,26 @@ public class TextFormatter
             return lines;
         }
 
-        List<string> graphemes = GraphemeHelper.GetGraphemes (StripCRLF (text)).ToList ();
+        string line = StripCRLF (text);
+        bool hasLineBreakControls = line.AsSpan ().ContainsAny (LineBreakControls);
+
+        if (IsHorizontalDirection (textDirection) && (hasLineBreakControls || HasHyphenBreakOpportunity (line)))
+        {
+            return WrapAtBreakOpportunities (line, width, preserveTrailingSpaces, tabWidth, preserveTabs);
+        }
+
+        if (hasLineBreakControls)
+        {
+            line = RemoveLineBreakControls (line);
+            text = RemoveLineBreakControls (text);
+
+            if (line.Length == 0 && width > 0)
+            {
+                return [string.Empty];
+            }
+        }
+
+        List<string> graphemes = GraphemeHelper.GetGraphemes (line).ToList ();
 
         int start = Math.Max (
                               !graphemes.Contains (" ") && textFormatter is { VerticalAlignment: Alignment.End } && IsVerticalDirection (textDirection)
@@ -1764,6 +1772,86 @@ public class TextFormatter
         return lines;
     }
 
+    private static bool HasHyphenBreakOpportunity (string text)
+    {
+        for (int index = text.IndexOf ('-'); index >= 0 && index + 1 < text.Length; index = text.IndexOf ('-', index + 1))
+        {
+            if (!char.IsWhiteSpace (text [index + 1]))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static List<string> WrapAtBreakOpportunities (string text, int width, bool preserveTrailingSpaces, int tabWidth, bool preserveTabs)
+    {
+        List<string> lines = [];
+        List<string> graphemes = [.. GraphemeHelper.GetGraphemes (text)];
+        int start = 0;
+
+        while (start < graphemes.Count && width > 0)
+        {
+            int columns = 0;
+            int end = start;
+            int breakEnd = start;
+            int nextStart = start;
+
+            for (; end < graphemes.Count; end++)
+            {
+                string grapheme = graphemes [end];
+                int nextColumns = GetStringWidth (grapheme, tabWidth, textWidth: columns);
+                bool discardAtBreak = grapheme == "\u200B" || !preserveTrailingSpaces && grapheme == " ";
+                bool hyphenBreak = grapheme == "-" && end + 1 < graphemes.Count && !char.IsWhiteSpace (graphemes [end + 1], 0);
+
+                if ((hyphenBreak || grapheme is " " or "\u200B" or "\t")
+                    && (discardAtBreak || nextColumns <= width)
+                    && (hyphenBreak || (columns > 0 && !IsWordJoiner (graphemes [end - 1])))
+                    && (end + 1 == graphemes.Count || !IsWordJoiner (graphemes [end + 1])))
+                {
+                    breakEnd = discardAtBreak ? end : end + 1;
+                    nextStart = end + 1;
+                }
+
+                if (nextColumns > width)
+                {
+                    break;
+                }
+
+                columns = nextColumns;
+            }
+
+            // Fall back to a column break when the text has no usable wrap opportunity.
+            if (end < graphemes.Count && breakEnd > start)
+            {
+                end = breakEnd;
+            }
+            else
+            {
+                nextStart = Math.Max (end, start + 1);
+            }
+
+            string line = RemoveLineBreakControls (string.Concat (graphemes.GetRange (start, end - start)));
+
+            if (line.Length > 0 || nextStart == graphemes.Count && lines.Count == 0 && end > start)
+            {
+                lines.Add (ReplaceTABWithSpaces (line, tabWidth, preserveTabs));
+            }
+
+            start = nextStart;
+        }
+
+        return lines;
+    }
+
+    private static bool IsWordJoiner (string grapheme) => grapheme is "\u2060" or "\uFEFF";
+
+    private static string RemoveLineBreakControls (string text) =>
+        text.AsSpan ().ContainsAny (LineBreakControls)
+            ? text.Replace ("\u200B", string.Empty).Replace ("\u2060", string.Empty).Replace ("\uFEFF", string.Empty)
+            : text;
+
     /// <summary>Justifies text within a specified width.</summary>
     /// <param name="text">The text to justify.</param>
     /// <param name="width">
@@ -1824,7 +1912,7 @@ public class TextFormatter
             return text;
         }
 
-        text = ReplaceTABWithSpaces (text, tabWidth, preserveTabs);
+        text = ReplaceTABWithSpaces (RemoveLineBreakControls (text), tabWidth, preserveTabs);
         List<string> graphemes = [.. GraphemeHelper.GetGraphemes (text)];
         int zeroLength = graphemes.Sum (s => s.GetColumns (false) == 0 ? 1 : 0);
 
@@ -2104,7 +2192,7 @@ public class TextFormatter
 
         if (!wordWrap)
         {
-            text = ReplaceTABWithSpaces (text, tabWidth, preserveTabs);
+            text = ReplaceTABWithSpaces (RemoveLineBreakControls (text), tabWidth, preserveTabs);
 
             if (multiLine)
             {
@@ -2369,6 +2457,11 @@ public class TextFormatter
     {
         foreach (string grapheme in GraphemeHelper.GetGraphemes (text))
         {
+            if (grapheme == "\u200B" || IsWordJoiner (grapheme))
+            {
+                continue;
+            }
+
             if (IsHorizontalDirection (textDirection))
             {
                 if (grapheme == "\t")
