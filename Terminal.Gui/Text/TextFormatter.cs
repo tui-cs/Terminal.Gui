@@ -1776,7 +1776,7 @@ public class TextFormatter
     {
         for (int index = text.IndexOf ('-'); index >= 0 && index + 1 < text.Length; index = text.IndexOf ('-', index + 1))
         {
-            if (!char.IsWhiteSpace (text [index + 1]))
+            if (index > 0 && !IsHyphenTokenBoundary (text [index - 1]) && !char.IsWhiteSpace (text [index + 1]))
             {
                 return true;
             }
@@ -1784,6 +1784,8 @@ public class TextFormatter
 
         return false;
     }
+
+    private static bool IsHyphenTokenBoundary (char character) => character == '\u200B' || char.IsWhiteSpace (character);
 
     private static List<string> WrapAtBreakOpportunities (string text, int width, bool preserveTrailingSpaces, int tabWidth, bool preserveTabs)
     {
@@ -1803,7 +1805,11 @@ public class TextFormatter
                 string grapheme = graphemes [end];
                 int nextColumns = GetStringWidth (grapheme, tabWidth, textWidth: columns);
                 bool discardAtBreak = grapheme == "\u200B" || !preserveTrailingSpaces && grapheme == " ";
-                bool hyphenBreak = grapheme == "-" && end + 1 < graphemes.Count && !char.IsWhiteSpace (graphemes [end + 1], 0);
+                bool hyphenBreak = grapheme == "-"
+                                   && end > 0
+                                   && end + 1 < graphemes.Count
+                                   && !IsHyphenTokenBoundary (graphemes [end - 1] [^1])
+                                   && !char.IsWhiteSpace (graphemes [end + 1], 0);
 
                 if ((hyphenBreak || grapheme is " " or "\u200B" or "\t")
                     && (discardAtBreak || nextColumns <= width)

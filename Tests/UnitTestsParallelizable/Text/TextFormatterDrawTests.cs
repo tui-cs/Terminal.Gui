@@ -91,6 +91,20 @@ public class TextFormatterDrawTests (ITestOutputHelper output) : TestDriverBase
         Assert.Equal (expectedLines, formatter.GetLines ());
     }
 
+    // Codex - GPT-6
+    [Theory]
+    [InlineData (7, "value -42", "value", "-42")]
+    [InlineData (6, "use -flag", "use", "-flag")]
+    [InlineData (7, "value -42\u2060", "value", "-42")]
+    [InlineData (6, "use -flag\uFEFF", "use", "-flag")]
+    [InlineData (6, "use\u200B-flag", "use", "-flag")]
+    public void Format_LeadingHyphen_StaysWithToken (int width, string text, string firstLine, string secondLine)
+    {
+        TextFormatter formatter = new () { Text = text, ConstrainToWidth = width };
+
+        Assert.Equal ([firstLine, secondLine], formatter.GetLines ());
+    }
+
     public static IEnumerable<object []> CMGlyphs =>
         new List<object []> { new object [] { $"{Glyphs.LeftBracket} Say Hello 你 {Glyphs.RightBracket}", 16, 15 } };
 
