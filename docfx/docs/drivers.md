@@ -446,7 +446,9 @@ The ANSI driver detects and enables the [kitty keyboard protocol](https://sw.kov
 - **Event type reporting** (flag 2) — press, repeat, and release events via `Key.EventType`
 - **Standalone modifier key events** — pressing Shift, Ctrl, Alt alone generates events with `Key.IsModifierOnly == true` and `Key.ModifierKey` identifying the specific modifier (e.g. `ModifierKey.LeftShift`)
 
-Detection uses the `KittyKeyboardProtocolDetector` which queries the terminal via CSI `?u`. If supported, the protocol is enabled with flags 1+2. On shutdown, the protocol is disabled to restore normal terminal behavior.
+Detection uses the `KittyKeyboardProtocolDetector` which queries the terminal via CSI `?u`. If supported, the driver pushes the kitty keyboard flags. On Unix, suspending the app pops those flags before returning control to the shell and pushes them again on resume. Shutdown pops the flags to restore normal terminal behavior.
+
+**Upgrade note for #5866.** To avoid pushing the kitty keyboard flags twice after resuming, remove any app-level workaround that pops and pushes the flags around `IDriver.Suspend()`.
 
 Three ANSI parser patterns handle kitty event types: `KittyKeyboardPattern` (CSI `u`), `CsiKeyPattern` (CSI `~`), and `CsiCursorPattern` (CSI cursor letters). Release events route to `KeyUp`; press and repeat route to `KeyDown`.
 

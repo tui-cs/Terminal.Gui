@@ -14,6 +14,9 @@ public abstract class OutputBase
     /// </summary>
     internal bool CursorApplied { get; set; } = true;
 
+    // The flags pushed by the driver, independent of the asynchronous capability report.
+    internal KittyKeyboardFlags PushedKittyKeyboardFlags { get; set; }
+
     /// <summary>
     ///     Initializes a new instance of the <see cref="OutputBase"/> class and detects whether the output is attached to a real terminal device.
     /// </summary>

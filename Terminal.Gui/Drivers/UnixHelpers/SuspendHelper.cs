@@ -7,6 +7,40 @@ internal static class SuspendHelper
 {
     private static int _suspendSignal;
 
+    internal static void WithScreenSwitch (IOutput output, Action suspend)
+    {
+        KittyKeyboardFlags flags = (output as OutputBase)?.PushedKittyKeyboardFlags ?? KittyKeyboardFlags.None;
+        bool switchScreen = output is not AnsiOutput { AppModel: AppModel.Inline };
+
+        if (flags != KittyKeyboardFlags.None)
+        {
+            output.Write (EscSeqUtils.CSI_DisableKittyKeyboardFlags);
+        }
+
+        try
+        {
+            if (switchScreen)
+            {
+                output.Write (EscSeqUtils.CSI_RestoreCursorAndRestoreAltBufferWithBackscroll);
+            }
+
+            output.Write (EscSeqUtils.CSI_ShowCursor);
+            suspend ();
+        }
+        finally
+        {
+            if (switchScreen)
+            {
+                output.Write (EscSeqUtils.CSI_SaveCursorAndActivateAltBufferNoBackscroll);
+            }
+
+            if (flags != KittyKeyboardFlags.None)
+            {
+                output.Write (EscSeqUtils.CSI_EnableKittyKeyboardFlags (flags));
+            }
+        }
+    }
+
     /// <summary>Suspends the process by sending SIGTSTP to the process group.</summary>
     /// <returns>True if the suspension was successful.</returns>
     public static bool Suspend ()

@@ -517,6 +517,16 @@ internal class DriverImpl : IDriver, ICursorApplyReporter
     /// <inheritdoc/>
     public void WriteRaw (string ansi) => TryWriteRaw (ansi);
 
+    internal void WriteKittyKeyboardFlags (string sequence, KittyKeyboardFlags flags)
+    {
+        if (!TryWriteRaw (sequence) || _output is not OutputBase output)
+        {
+            return;
+        }
+
+        output.PushedKittyKeyboardFlags = flags;
+    }
+
     /// <summary>Writes <paramref name="ansi"/>, containing terminal I/O failures.</summary>
     /// <returns><see langword="true"/> if the sequence was written; otherwise, <see langword="false"/>.</returns>
     internal bool TryWriteRaw (string ansi)
