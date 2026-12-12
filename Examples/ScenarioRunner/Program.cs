@@ -3,6 +3,7 @@ using System.Collections.ObjectModel;
 using System.CommandLine;
 using System.Reflection;
 using System.Text;
+using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Serilog;
 using Serilog.Core;
@@ -63,10 +64,20 @@ public static class Program
 
         // List command
         Command listCommand = new ("list", "List all available scenarios");
+        Option<bool> jsonOption = new ("--json") { Description = "List scenario names and descriptions as JSON." };
+        listCommand.Options.Add (jsonOption);
 
-        listCommand.SetAction (_ =>
+        listCommand.SetAction (parseResult =>
                                {
                                    ObservableCollection<Scenario> scenarios = Scenario.GetScenarios ();
+
+                                   if (parseResult.GetValue (jsonOption))
+                                   {
+                                       Console.OutputEncoding = Encoding.UTF8;
+                                       Console.WriteLine (JsonSerializer.Serialize (scenarios.Select (s => new { name = s.GetName (), description = s.GetDescription () })));
+
+                                       return;
+                                   }
 
                                    Console.WriteLine (@$"Available scenarios ({scenarios.Count})");
                                    Console.WriteLine ();

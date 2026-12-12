@@ -1,0 +1,202 @@
+const host = document.querySelector('#terminal');
+const picker = document.querySelector('#scenario');
+const run = document.querySelector('#run');
+const stop = document.querySelector('#stop');
+const status = document.querySelector('#status');
+const systemFonts = 'monospace, "Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji"';
+const linearBFontFamily = 'Linear B Cells';
+const terminal = new Terminal({
+    allowProposedApi: true,
+    fontFamily: systemFonts,
+    rescaleOverlappingGlyphs: true,
+    scrollback: 1000
+});
+const fit = new FitAddon.FitAddon();
+const unicode = terminal.unicode;
+const graphemes = new UnicodeGraphemesAddon.UnicodeGraphemesAddon();
+const unicodeProviders = new Map();
+terminal.loadAddon({
+    activate() {
+        graphemes.activate({
+            unicode: {
+                register(provider) {
+                    unicode.register(provider);
+                    unicodeProviders.set(provider.version, provider);
+                },
+                get activeVersion() { return unicode.activeVersion; },
+                set activeVersion(version) { unicode.activeVersion = version; }
+            }
+        });
+    },
+    dispose() { graphemes.dispose(); }
+});
+const defaultUnicodeVersion = unicode.activeVersion;
+const graphemeProvider = unicodeProviders.get(defaultUnicodeVersion);
+const characterMapUnicodeVersion = 'character-map';
+unicode.register({
+    version: characterMapUnicodeVersion,
+    wcwidth: codePoint => graphemeProvider.wcwidth(codePoint),
+    charProperties(codePoint, preceding) {
+        // Character Map prints isolated scalars in columns separated by spaces.
+        // Keep DOT REPH from consuming its following space, and SARA AM and
+        // the halfwidth Katakana voicing marks from consuming the preceding one.
+        const startsCell = codePoint === 0x20 || codePoint === 0x0E33 || codePoint === 0x0EB3
+            || codePoint === 0xFF9E || codePoint === 0xFF9F;
+        return graphemeProvider.charProperties(codePoint, startsCell ? 0 : preceding);
+    }
+});
+terminal.loadAddon(fit);
+terminal.open(host);
+
+// Position each glyph on the cell grid, even when it comes from a proportional fallback font.
+const webgl = new WebglAddon.WebglAddon();
+try {
+    terminal.loadAddon(webgl);
+    webgl.onContextLoss(() => webgl.dispose());
+} catch {
+    // Keep xterm.js's DOM renderer when WebGL is unavailable.
+    webgl.dispose();
+}
+
+let session;
+const screen = host.querySelector('.xterm-screen');
+const objectReplacement = document.createElement('span');
+objectReplacement.className = 'object-replacement';
+objectReplacement.setAttribute('aria-hidden', 'true');
+
+terminal.onRender(() => {
+    let position;
+    if (unicode.activeVersion === characterMapUnicodeVersion) {
+        const buffer = terminal.buffer.active;
+        for (let y = buffer.viewportY; y < buffer.viewportY + terminal.rows; y++) {
+            const line = buffer.getLine(y);
+            if (line?.translateToString(false, 0, 8) !== 'U+00fff_') continue;
+            for (let x = 0; x < line.length; x++) {
+                if (line.getCell(x).getChars() === '\uFFFC') {
+                    position = { x, y: y - buffer.viewportY };
+                    break;
+                }
+            }
+            break;
+        }
+    }
+
+    if (!position) {
+        objectReplacement.remove();
+        return;
+    }
+
+    // Chromium treats U+FFFC as an inline object and paints no glyph, even with a font outline.
+    // Draw its visible marker over the cell while preserving the original character in the buffer.
+    const width = screen.clientWidth / terminal.cols;
+    const height = screen.clientHeight / terminal.rows;
+    objectReplacement.style.left = position.x * width + 'px';
+    objectReplacement.style.top = position.y * height + 'px';
+    objectReplacement.style.width = width + 'px';
+    objectReplacement.style.height = height + 'px';
+    if (!objectReplacement.isConnected) screen.append(objectReplacement);
+});
+
+function send(message) {
+    if (session?.readyState === WebSocket.OPEN) session.send(JSON.stringify(message));
+}
+
+new ResizeObserver(() => fit.fit()).observe(host);
+terminal.onResize(size => send(size));
+terminal.onData(input => send({ input }));
+
+document.querySelector('form').addEventListener('submit', event => {
+    event.preventDefault();
+    if (session || !picker.value) return;
+
+    terminal.reset();
+    const characterMap = picker.value === 'Character Map';
+    unicode.activeVersion = characterMap ? characterMapUnicodeVersion : defaultUnicodeVersion;
+    terminal.options.fontFamily = characterMap ? '"' + linearBFontFamily + '", ' + systemFonts : systemFonts;
+    fit.fit();
+    const url = new URL('/session', location.href);
+    url.protocol = 'ws:';
+    url.search = new URLSearchParams({ scenario: picker.value, cols: terminal.cols, rows: terminal.rows });
+    const socket = new WebSocket(url);
+    session = socket;
+    picker.disabled = true;
+    run.disabled = true;
+    stop.disabled = false;
+    status.textContent = 'Starting ' + picker.value + '…';
+    socket.addEventListener('open', () => {
+        status.textContent = 'Running ' + picker.value;
+        send({ cols: terminal.cols, rows: terminal.rows });
+        terminal.focus();
+    });
+    socket.addEventListener('message', event => terminal.write(event.data));
+    socket.addEventListener('close', event => {
+        const returnFocus = document.activeElement === stop || terminal.element.contains(document.activeElement);
+        session = undefined;
+        picker.disabled = false;
+        run.disabled = false;
+        stop.disabled = true;
+        status.textContent = event.reason || (event.code === 1000 ? 'Scenario stopped.' : 'Connection closed.');
+        if (returnFocus) run.focus();
+    });
+});
+
+stop.addEventListener('click', () => {
+    session.close(1000);
+});
+
+async function prepareLinearBFonts() {
+    const source = 'local("Noto Sans Linear B"), local("Sans Serif Collection"), local("Apple Symbols")';
+    const probe = new FontFace('Linear B Measurement', source);
+    await probe.load();
+    document.fonts.add(probe);
+
+    const size = terminal.options.fontSize + 'px ';
+    const context = document.createElement('canvas').getContext('2d');
+    context.font = size + systemFonts;
+    const cellWidth = Math.floor(context.measureText('W').width) - 1;
+    context.font = size + '"Linear B Measurement"';
+    const rangesByScale = new Map();
+    const characters = [];
+    for (let point = 0x10000; point <= 0x100FF; point++) {
+        const character = String.fromCodePoint(point);
+        const metrics = context.measureText(character);
+        const width = Math.max(metrics.width, metrics.actualBoundingBoxRight);
+        const scale = Math.min(100, Math.floor(cellWidth * 20 / width) * 5);
+        if (!rangesByScale.has(scale)) rangesByScale.set(scale, []);
+        rangesByScale.get(scale).push('U+' + point.toString(16));
+        characters.push(character);
+    }
+
+    document.fonts.delete(probe);
+    // Group similarly sized glyphs into face rules while keeping their original code points.
+    const styles = document.createElement('style');
+    styles.textContent = [...rangesByScale].map(([scale, ranges]) =>
+        '@font-face { font-family: "' + linearBFontFamily + '"; src: ' + source
+        + '; size-adjust: ' + scale + '%; unicode-range: ' + ranges.join(',') + '; }'
+    ).join('\n');
+    document.head.append(styles);
+    await document.fonts.load(size + '"' + linearBFontFamily + '"', characters.join(''));
+}
+
+async function loadScenarios() {
+    // Load the local face before xterm.js can cache fallback measurements.
+    await prepareLinearBFonts().catch(() => {});
+    try {
+        const response = await fetch('/scenarios');
+        if (!response.ok) throw new Error('HTTP ' + response.status);
+        const scenarios = await response.json();
+        for (const { name, description } of scenarios) {
+            const option = new Option(name, name);
+            option.title = description;
+            picker.add(option);
+        }
+        if ([...picker.options].some(option => option.value === 'Buttons')) picker.value = 'Buttons';
+        picker.disabled = !picker.length;
+        run.disabled = !picker.length;
+        status.textContent = picker.length ? 'Ready' : 'No scenarios available.';
+    } catch (error) {
+        status.textContent = 'Unable to load scenarios (' + error.message + ').';
+    }
+}
+
+loadScenarios();

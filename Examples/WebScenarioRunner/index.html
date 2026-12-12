@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Terminal.Gui Scenario Runner</title>
+  <link rel="stylesheet" href="/xterm.css">
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; height: 100dvh; display: flex; flex-direction: column; background: #101419; color: #e7edf3; font: 16px system-ui, sans-serif; }
+    header { padding: 1rem; border-bottom: 1px solid #35404b; }
+    h1 { margin: 0 0 .75rem; font-size: 1.25rem; }
+    form { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; }
+    select, button { font: inherit; padding: .35rem .5rem; color-scheme: dark; }
+    select { max-width: 100%; }
+    #status { margin: .5rem 0 0; color: #b7c5d4; overflow-wrap: anywhere; }
+    #terminal { flex: 1; min-height: 0; overflow: hidden; padding: .5rem; }
+    .xterm .object-replacement { position: absolute; z-index: 1; pointer-events: none; }
+    .xterm .object-replacement::after {
+      content: "";
+      position: absolute;
+      inset: 20% 12%;
+      border: 1px dashed #d0d0d0;
+      pointer-events: none;
+    }
+  </style>
+  <script defer src="/xterm.js"></script>
+  <script defer src="/unicode-graphemes.js"></script>
+  <script defer src="/webgl.js"></script>
+  <script defer src="/fit.js"></script>
+  <script defer src="/app.js"></script>
+</head>
+<body>
+  <header>
+    <h1>Terminal.Gui Scenario Runner</h1>
+    <form>
+      <label for="scenario">Scenario</label>
+      <select id="scenario" disabled></select>
+      <button id="run" disabled>Run</button>
+      <button id="stop" type="button" disabled>Stop</button>
+    </form>
+    <p id="status" role="status">Loading scenarios…</p>
+  </header>
+  <main id="terminal" aria-label="Scenario terminal"></main>
+</body>
+</html>
