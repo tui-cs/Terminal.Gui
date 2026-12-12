@@ -18,11 +18,13 @@ const scenarios = JSON.parse(execFileSync(dotnet, [runner, 'list', '--json'], {
     cwd, encoding: 'utf8', timeout: 15000
 }).replace(/^\uFEFF/, ''));
 const names = new Set(scenarios.map(scenario => scenario.name));
+const supportsSixel = ['win32', 'linux', 'darwin'].includes(process.platform);
 const assets = new Map([
     ['/', ['index.html', 'text/html']],
     ['/app.js', ['app.js', 'text/javascript']],
     ['/xterm.js', ['node_modules/@xterm/xterm/lib/xterm.js', 'text/javascript']],
     ['/xterm.css', ['node_modules/@xterm/xterm/css/xterm.css', 'text/css']],
+    ['/image.js', ['node_modules/@xterm/addon-image/lib/addon-image.js', 'text/javascript']],
     ['/unicode-graphemes.js', ['node_modules/@xterm/addon-unicode-graphemes/lib/addon-unicode-graphemes.js', 'text/javascript']],
     ['/webgl.js', ['node_modules/@xterm/addon-webgl/lib/addon-webgl.js', 'text/javascript']],
     ['/fit.js', ['node_modules/@xterm/addon-fit/lib/addon-fit.js', 'text/javascript']]
@@ -41,7 +43,10 @@ const server = createServer((request, response) => {
         return;
     }
     if (request.url === '/scenarios') {
-        response.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(scenarios));
+        response.writeHead(200, {
+            'Content-Type': 'application/json',
+            'X-Scenario-Runner-Sixel': supportsSixel ? '1' : '0'
+        }).end(JSON.stringify(scenarios));
         return;
     }
     const asset = assets.get(request.url);

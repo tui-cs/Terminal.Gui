@@ -59,6 +59,7 @@ try {
 }
 
 let session;
+let imageAddon;
 const screen = host.querySelector('.xterm-screen');
 const objectReplacement = document.createElement('span');
 objectReplacement.className = 'object-replacement';
@@ -184,6 +185,10 @@ async function loadScenarios() {
     try {
         const response = await fetch('/scenarios');
         if (!response.ok) throw new Error('HTTP ' + response.status);
+        if (response.headers.get('X-Scenario-Runner-Sixel') === '1') {
+            imageAddon = new ImageAddon.ImageAddon({ sixelSupport: true, kittySupport: false });
+            terminal.loadAddon(imageAddon);
+        }
         const scenarios = await response.json();
         for (const { name, description } of scenarios) {
             const option = new Option(name, name);

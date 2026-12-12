@@ -38,3 +38,47 @@ npx playwright-core install chromium
 ```
 
 To use an existing Chromium-based browser, set `BROWSER_EXECUTABLE` to its executable path before running `npm test`. The test starts its own loopback server on port 5179. Set `TEST_PORT` to use another port.
+
+## Run and test Sixel graphics
+
+Run **Images** and select **Raster graphics**. The host enables xterm.js Sixel rendering on native Windows with node-pty’s bundled ConPTY, and on Linux and macOS with a Unix PTY.
+
+The Sixel regression runs as part of `npm test` on all three platforms. To run it alone after building ScenarioRunner and setting up Chromium or Edge, use `node --test test/sixel.test.mjs`. Its local host listens on port 5180 by default. Set `SIXEL_TEST_PORT` to change it.
+
+### WSL
+
+Use an Ubuntu WSL checkout with Linux builds of Node.js, npm, and the .NET SDK on its PATH. Keep its `node_modules` separate from any Windows install so both hosts load the correct native PTY module.
+
+From the repository root in WSL:
+
+```bash
+dotnet build Examples/ScenarioRunner/ScenarioRunner.csproj
+cd Examples/WebScenarioRunner
+npm ci
+npm start
+```
+
+If Linux npm blocks the native PTY build, run `npm install-scripts approve node-pty` and `npm rebuild node-pty` in the WSL checkout. The build needs Python, make, and a C++ compiler. Check `command -v node npm` if WSL picks up a Windows npm executable.
+
+Open [the scenario picker](http://127.0.0.1:5178) in the Windows browser.
+
+To run the Sixel regression from Windows against the running WSL host, use this command in the Windows checkout’s `Examples/WebScenarioRunner` directory:
+
+```powershell
+$env:SIXEL_TEST_URL = 'http://127.0.0.1:5178'
+node --test test/sixel.test.mjs
+```
+
+The test checks the capability matrix, Sixel bytes on the WebSocket, and nontransparent image pixels in the browser.
+
+### Check whether the host is running
+
+From PowerShell, query the scenario endpoint:
+
+```powershell
+(Invoke-WebRequest http://127.0.0.1:5180/scenarios -TimeoutSec 2).StatusCode
+```
+
+Status `200` means the host is responding. A connection error or timeout means it did not respond. Use port 5180 for the Sixel test host, 5178 for a regular `npm start`, or the port you configured. If you set `SIXEL_TEST_URL`, use that host’s URL.
+
+The Sixel test stops the host it starts on success or ordinary failure. Forcibly terminating the test runner can prevent cleanup. When you set `SIXEL_TEST_URL`, the test leaves the existing host running. To stop it, set `PORT` to the host’s port and run `npm stop` from this directory. In WSL, you can also run `PORT=5178 node stop.mjs`, substituting the host’s port.
