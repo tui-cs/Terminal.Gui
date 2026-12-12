@@ -73,6 +73,7 @@ server.on('upgrade', (request, socket, head) => {
     const name = url.searchParams.get('scenario');
     const cols = Number(url.searchParams.get('cols'));
     const rows = Number(url.searchParams.get('rows'));
+    const kitty = supportsSixel && url.searchParams.get('kitty') === '1';
     if (url.pathname !== '/session' || !names.has(name) || !validSize(cols, 500) || !validSize(rows, 250)) {
         socket.end('HTTP/1.1 400 Bad Request\r\n\r\n');
         return;
@@ -84,7 +85,13 @@ server.on('upgrade', (request, socket, head) => {
             terminal = pty.spawn(dotnet, [runner, 'run', name, '--driver', 'ansi'], {
                 name: 'xterm-256color', cols, rows, cwd,
                 useConptyDll: process.platform === 'win32',
-                env: { ...process.env, TERM: 'xterm-256color', COLORTERM: 'truecolor' }
+                env: {
+                    ...process.env,
+                    TERM: 'xterm-256color',
+                    COLORTERM: 'truecolor',
+                    // Terminal.Gui detects Kitty from the environment rather than a protocol query.
+                    ...(kitty ? { TERM_PROGRAM: 'kitty' } : {})
+                }
             });
         } catch (error) {
             console.error(error);

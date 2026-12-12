@@ -60,6 +60,64 @@ try {
 
 let session;
 let imageAddon;
+let supportsKitty = false;
+const kittyPlacements = new Map();
+
+function enableKittyPlacements(addon) {
+    // The pinned add-on treats both d=i and d=I as deleting the uploaded image.
+    // Terminal.Gui uses d=i to clear placements before reusing the upload.
+    const handler = addon._handlers?.get('kitty');
+    const storage = handler?._kittyStorage;
+    if (!storage || typeof handler._handleDelete !== 'function' || typeof handler._handlePlacement !== 'function') return false;
+
+    const placements = kittyPlacements;
+    function removePlacement(imageId, placementIds, placementId) {
+        const storageId = placementIds?.get(placementId);
+        if (storageId === undefined) return;
+        placementIds.delete(placementId);
+        if (placementIds.size === 0) placements.delete(imageId);
+
+        // Unlink the placement first so the add-on's eviction callback keeps the upload.
+        storage._storageIdToKittyId.delete(storageId);
+        if (storage.kittyIdToStorageId.get(imageId) === storageId) storage._kittyIdToStorageId.delete(imageId);
+        storage._storage.deleteImage(storageId);
+    }
+
+    const deleteImage = handler._handleDelete.bind(handler);
+    handler._handleDelete = command => {
+        const placementIds = placements.get(command.id);
+        if (command.deleteSelector === 'i') {
+            if (command.placementId) {
+                removePlacement(command.id, placementIds, command.placementId);
+            } else {
+                for (const id of placementIds?.keys() ?? []) removePlacement(command.id, placementIds, id);
+            }
+            return true;
+        }
+        if (command.deleteSelector === 'I') {
+            for (const id of placementIds?.keys() ?? []) removePlacement(command.id, placementIds, id);
+        }
+        return deleteImage(command);
+    };
+    const placeImage = handler._handlePlacement.bind(handler);
+    // Terminal.Gui already clips these placements around overlapping views.
+    // Draw the visible slices above xterm.js's opaque text background.
+    handler._handlePlacement = async command => {
+        const previous = storage.kittyIdToStorageId.get(command.id);
+        const handled = await placeImage({ ...command, zIndex: Math.max(0, command.zIndex ?? 0) });
+        const storageId = storage.kittyIdToStorageId.get(command.id);
+        if (storageId !== undefined && storageId !== previous) {
+            const placementId = command.placementId ?? 0;
+            removePlacement(command.id, placements.get(command.id), placementId);
+            if (!placements.has(command.id)) placements.set(command.id, new Map());
+            placements.get(command.id).set(placementId, storageId);
+        }
+        // With C=1, placement restores the cursor and can leave the image rows outside the dirty range.
+        terminal.refresh(0, terminal.rows - 1);
+        return handled;
+    };
+    return true;
+}
 const screen = host.querySelector('.xterm-screen');
 const objectReplacement = document.createElement('span');
 objectReplacement.className = 'object-replacement';
@@ -110,6 +168,7 @@ document.querySelector('form').addEventListener('submit', event => {
     event.preventDefault();
     if (session || !picker.value) return;
 
+    kittyPlacements.clear();
     terminal.reset();
     const characterMap = picker.value === 'Character Map';
     unicode.activeVersion = characterMap ? characterMapUnicodeVersion : defaultUnicodeVersion;
@@ -118,6 +177,7 @@ document.querySelector('form').addEventListener('submit', event => {
     const url = new URL('/session', location.href);
     url.protocol = 'ws:';
     url.search = new URLSearchParams({ scenario: picker.value, cols: terminal.cols, rows: terminal.rows });
+    if (supportsKitty) url.searchParams.set('kitty', '1');
     const socket = new WebSocket(url);
     session = socket;
     picker.disabled = true;
@@ -186,8 +246,9 @@ async function loadScenarios() {
         const response = await fetch('/scenarios');
         if (!response.ok) throw new Error('HTTP ' + response.status);
         if (response.headers.get('X-Scenario-Runner-Sixel') === '1') {
-            imageAddon = new ImageAddon.ImageAddon({ sixelSupport: true, kittySupport: false });
+            imageAddon = new ImageAddon.ImageAddon({ sixelSupport: true, kittySupport: true });
             terminal.loadAddon(imageAddon);
+            supportsKitty = enableKittyPlacements(imageAddon);
         }
         const scenarios = await response.json();
         for (const { name, description } of scenarios) {

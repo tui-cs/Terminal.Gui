@@ -39,11 +39,11 @@ npx playwright-core install chromium
 
 To use an existing Chromium-based browser, set `BROWSER_EXECUTABLE` to its executable path before running `npm test`. The test starts its own loopback server on port 5179. Set `TEST_PORT` to use another port.
 
-## Run and test Sixel graphics
+## Run and test raster graphics
 
-Run **Images** and select **Raster graphics**. The host enables xterm.js Sixel rendering on native Windows with node-pty’s bundled ConPTY, and on Linux and macOS with a Unix PTY.
+Run **Images** and select **Raster graphics**. The host enables Kitty and Sixel rendering on native Windows with node-pty’s bundled ConPTY, and on Linux and macOS with a Unix PTY. Use the **Raster protocol** selector to switch between them. The browser applies a compatibility fix for the pinned xterm.js add-on so Terminal.Gui can clear Kitty placements and reuse uploaded images.
 
-The Sixel regression runs as part of `npm test` on all three platforms. To run it alone after building ScenarioRunner and setting up Chromium or Edge, use `node --test test/sixel.test.mjs`. Its local host listens on port 5180 by default. Set `SIXEL_TEST_PORT` to change it.
+The Kitty and Sixel regressions run as part of `npm test` on all three platforms. To run just the raster tests after building ScenarioRunner and setting up Chromium or Edge, use `node --test test/sixel.test.mjs`. The test host listens on port 5180 by default. Set `SIXEL_TEST_PORT` to change it.
 
 ### WSL
 
@@ -62,14 +62,14 @@ If Linux npm blocks the native PTY build, run `npm install-scripts approve node-
 
 Open [the scenario picker](http://127.0.0.1:5178) in the Windows browser.
 
-To run the Sixel regression from Windows against the running WSL host, use this command in the Windows checkout’s `Examples/WebScenarioRunner` directory:
+To run the raster regressions from Windows against the running WSL host, use this command in the Windows checkout’s `Examples/WebScenarioRunner` directory:
 
 ```powershell
 $env:SIXEL_TEST_URL = 'http://127.0.0.1:5178'
 node --test test/sixel.test.mjs
 ```
 
-The test checks the capability matrix, Sixel bytes on the WebSocket, and nontransparent image pixels in the browser.
+The tests check the capability matrix, Kitty or Sixel bytes on the WebSocket, and the visible color bars in the composited browser output.
 
 ### Check whether the host is running
 
