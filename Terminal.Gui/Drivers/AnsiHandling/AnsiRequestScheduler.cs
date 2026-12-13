@@ -154,6 +154,13 @@ public class AnsiRequestScheduler
             return false;
         }
 
+        // A wildcard expectation cannot still be outstanding if a more specific request
+        // with this terminator has since been sent. Stopping it would cancel the newer query.
+        if (withValue is null && _lastSend.Any (entry => entry.Key.Item1 == withTerminator && entry.Value > dt))
+        {
+            return false;
+        }
+
         _parser.StopExpecting (withTerminator, withValue, false);
 
         return true;
