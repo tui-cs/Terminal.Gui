@@ -350,7 +350,7 @@ async function loadScenarios() {
             option.title = description;
             picker.add(option);
         }
-        if ([...picker.options].some(option => option.value === 'Buttons')) picker.value = 'Buttons';
+        if (picker.length) picker.selectedIndex = 0;
         picker.disabled = !picker.length;
         updatePicker();
         run.disabled = !picker.length;

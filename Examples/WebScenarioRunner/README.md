@@ -4,16 +4,16 @@ The local web host lists UICatalog scenarios through ScenarioRunner. Each run st
 
 ## Run locally
 
-Install Node.js 22 or later and the .NET SDK selected by the repository's `global.json`. From the repository root, run:
+The web host runs on Windows, Linux, and macOS. Install Node.js 22 or later and the .NET SDK selected by the repository's `global.json`. From the repository root, run the following commands in PowerShell on Windows or in a terminal on Linux or macOS:
 
-```powershell
+```sh
 dotnet build Examples/ScenarioRunner/ScenarioRunner.csproj
 cd Examples/WebScenarioRunner
 npm ci
 npm start
 ```
 
-Open [the scenario picker](http://127.0.0.1:5178). Select **Buttons**, click **Run**, and type in the text field. Click **Text Changer** to append an exclamation mark. Click **Stop** to return to the picker.
+Open [the scenario picker](http://127.0.0.1:5178). The first item is selected by default. Choose any scenario and click **Run**. To end the session or choose another scenario, click **Stop**.
 
 To check Unicode rendering, run **Markdown Tables** and inspect the row with `界`, an accented letter, and `👩‍💻`. The table borders should align across that row and the surrounding rows.
 
@@ -60,7 +60,7 @@ npm start
 
 If Linux npm blocks the native PTY build, run `npm install-scripts approve node-pty` and `npm rebuild node-pty` in the WSL checkout. The build needs Python, make, and a C++ compiler. Check `command -v node npm` if WSL picks up a Windows npm executable.
 
-Open [the scenario picker](http://127.0.0.1:5178) in the Windows browser.
+Open [the scenario picker](http://127.0.0.1:5178) in a browser on Windows, Linux, or macOS when the host runs locally. For a host running in WSL, use a browser on Windows or in Ubuntu through WSLg. Choose any scenario and click **Run**. Click **Stop** to end the session.
 
 To run the tests directly inside Ubuntu WSL, install Playwright’s Linux Chromium after `npm ci`. Run these commands from the WSL checkout’s `Examples/WebScenarioRunner` directory:
 
@@ -78,7 +78,7 @@ $env:SIXEL_TEST_URL = 'http://127.0.0.1:5178'
 node --test test/sixel.test.mjs
 ```
 
-The tests check the capability matrix, Kitty or Sixel bytes on the WebSocket, and the visible color bars in the composited browser output.
+The tests check the capability matrix, Kitty or Sixel bytes on the WebSocket, and the visible color bars in the browser. The Kitty regression also checks that the fire animates while the raster image remains visible and that the fire progress bar renders.
 
 ### Check whether the host is running
 
