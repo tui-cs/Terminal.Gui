@@ -13,6 +13,10 @@
     form { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; }
     select, button { font: inherit; padding: .35rem .5rem; color-scheme: dark; }
     select { max-width: 100%; }
+    #scenario-picker { position: relative; }
+    #scenario-picker summary { cursor: pointer; border: 1px solid #596575; border-radius: .25rem; padding: .35rem .5rem; }
+    #scenario-picker summary[aria-disabled="true"] { opacity: .6; cursor: default; }
+    #scenario { position: absolute; top: 100%; left: 0; z-index: 20; max-width: min(28rem, 80vw); background: #101419; color: inherit; }
     #status { margin: .5rem 0 0; color: #b7c5d4; overflow-wrap: anywhere; }
     #terminal { flex: 1; min-height: 0; overflow: hidden; padding: .5rem; }
     .xterm .object-replacement { position: absolute; z-index: 1; pointer-events: none; }
@@ -35,8 +39,11 @@
   <header>
     <h1>Terminal.Gui Scenario Runner</h1>
     <form>
-      <label for="scenario">Scenario</label>
-      <select id="scenario" disabled></select>
+      <label id="scenario-label" for="scenario">Scenario</label>
+      <details id="scenario-picker">
+        <summary aria-disabled="true" aria-labelledby="scenario-label scenario-selection"><span id="scenario-selection">Choose scenario</span></summary>
+        <select id="scenario" size="10" disabled></select>
+      </details>
       <button id="run" disabled>Run</button>
       <button id="stop" type="button" disabled>Stop</button>
     </form>

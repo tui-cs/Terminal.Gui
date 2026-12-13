@@ -61,6 +61,9 @@ const server = createServer((request, response) => {
 
 const sockets = new WebSocketServer({ noServer: true, maxPayload: 65536 });
 const validSize = (value, max) => Number.isInteger(value) && value >= 1 && value <= max;
+// Count UTF-16 code units queued for xterm.js, including messages already delivered by the socket.
+const outputHighWaterMark = 256 * 1024;
+const outputLowWaterMark = outputHighWaterMark / 2;
 let stopping = false;
 
 server.on('upgrade', (request, socket, head) => {
@@ -100,11 +103,14 @@ server.on('upgrade', (request, socket, head) => {
         }
 
         let exited = false;
+        let outputPaused = false;
+        let pendingOutput = 0;
         const outputSubscription = terminal.onData(data => {
             if (client.readyState !== WebSocket.OPEN) return;
-            if (client.bufferedAmount > 1024 * 1024) {
-                client.terminate();
-                return;
+            pendingOutput += data.length;
+            if (!outputPaused && pendingOutput >= outputHighWaterMark) {
+                outputPaused = true;
+                terminal.pause();
             }
             client.send(data);
         });
@@ -119,7 +125,17 @@ server.on('upgrade', (request, socket, head) => {
             if (binary || exited) return;
             try {
                 const message = JSON.parse(data.toString());
-                if (typeof message?.input === 'string') {
+                if (message?.outputConsumed !== undefined) {
+                    if (!validSize(message.outputConsumed, pendingOutput)) {
+                        client.close(1008, 'Invalid output acknowledgement');
+                        return;
+                    }
+                    pendingOutput -= message.outputConsumed;
+                    if (outputPaused && pendingOutput <= outputLowWaterMark) {
+                        outputPaused = false;
+                        terminal.resume();
+                    }
+                } else if (typeof message?.input === 'string') {
                     terminal.write(message.input);
                 } else if (validSize(message?.cols, 500) && validSize(message.rows, 250)) {
                     terminal.resize(message.cols, message.rows);

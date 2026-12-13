@@ -62,6 +62,15 @@ If Linux npm blocks the native PTY build, run `npm install-scripts approve node-
 
 Open [the scenario picker](http://127.0.0.1:5178) in the Windows browser.
 
+To run the tests directly inside Ubuntu WSL, install Playwright’s Linux Chromium after `npm ci`. Run these commands from the WSL checkout’s `Examples/WebScenarioRunner` directory:
+
+```bash
+node node_modules/playwright-core/cli.js install chromium
+npm test
+```
+
+The browser is installed in your WSL user cache. Windows tests use their own browser installation or the installed Edge fallback.
+
 To run the raster regressions from Windows against the running WSL host, use this command in the Windows checkout’s `Examples/WebScenarioRunner` directory:
 
 ```powershell

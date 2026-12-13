@@ -1,5 +1,8 @@
 const host = document.querySelector('#terminal');
 const picker = document.querySelector('#scenario');
+const pickerMenu = document.querySelector('#scenario-picker');
+const pickerSummary = pickerMenu.querySelector('summary');
+const pickerSelection = document.querySelector('#scenario-selection');
 const run = document.querySelector('#run');
 const stop = document.querySelector('#stop');
 const status = document.querySelector('#status');
@@ -62,13 +65,60 @@ let session;
 let imageAddon;
 let supportsKitty = false;
 const kittyPlacements = new Map();
+const kittyFirePlacements = new Map();
+
+function clearKittyFire() {
+    for (const canvas of kittyFirePlacements.values()) canvas.remove();
+    kittyFirePlacements.clear();
+}
 
 function enableKittyPlacements(addon) {
     // The pinned add-on treats both d=i and d=I as deleting the uploaded image.
     // Terminal.Gui uses d=i to clear placements before reusing the upload.
     const handler = addon._handlers?.get('kitty');
     const storage = handler?._kittyStorage;
-    if (!storage || typeof handler._handleDelete !== 'function' || typeof handler._handlePlacement !== 'function') return false;
+    if (!storage || typeof handler._handleDelete !== 'function' || typeof handler._handlePlacement !== 'function'
+        || typeof handler._displayImage !== 'function' || typeof handler._createBitmap !== 'function') return false;
+
+    // Images and Mandelbrot send fire as raw transmit-and-display frames. The add-on's
+    // cell storage would replace the test card's tiles even under transparent pixels.
+    const displayImage = handler._displayImage.bind(handler);
+    handler._displayImage = async (image, command) => {
+        if (!['Images', 'Mandelbrot'].includes(picker.value) || command.action !== 'T' || command.format !== 32
+            || command.cursorMovement !== 1 || command.zIndex !== -1 || !command.columns || !command.rows) {
+            return displayImage(image, command);
+        }
+
+        const { cursorX, cursorY } = terminal.buffer.active;
+        const socket = session;
+        let bitmap;
+        try {
+            bitmap = await handler._createBitmap(image);
+            if (session !== socket || socket?.readyState !== WebSocket.OPEN) return true;
+            const key = command.id + ':' + (command.placementId ?? 0);
+            let canvas = kittyFirePlacements.get(key);
+            if (!canvas) {
+                canvas = document.createElement('canvas');
+                canvas.className = 'kitty-fire-layer';
+                canvas.setAttribute('aria-hidden', 'true');
+                Object.assign(canvas.style, { position: 'absolute', pointerEvents: 'none', zIndex: '4' });
+                screen.append(canvas);
+                kittyFirePlacements.set(key, canvas);
+            }
+            canvas.style.left = cursorX / terminal.cols * 100 + '%';
+            canvas.style.top = cursorY / terminal.rows * 100 + '%';
+            canvas.style.width = command.columns / terminal.cols * 100 + '%';
+            canvas.style.height = command.rows / terminal.rows * 100 + '%';
+            canvas.width = bitmap.width;
+            canvas.height = bitmap.height;
+            canvas.getContext('2d').drawImage(bitmap, 0, 0);
+            return true;
+        } catch {
+            return false;
+        } finally {
+            bitmap?.close();
+        }
+    };
 
     const placements = kittyPlacements;
     function removePlacement(imageId, placementIds, placementId) {
@@ -86,6 +136,14 @@ function enableKittyPlacements(addon) {
     const deleteImage = handler._handleDelete.bind(handler);
     handler._handleDelete = command => {
         const placementIds = placements.get(command.id);
+        if (command.deleteSelector === 'i' || command.deleteSelector === 'I') {
+            for (const [key, canvas] of kittyFirePlacements) {
+                const [id, placementId] = key.split(':').map(Number);
+                if (id !== command.id || (command.placementId && placementId !== command.placementId)) continue;
+                canvas.remove();
+                kittyFirePlacements.delete(key);
+            }
+        }
         if (command.deleteSelector === 'i') {
             if (command.placementId) {
                 removePlacement(command.id, placementIds, command.placementId);
@@ -164,11 +222,36 @@ new ResizeObserver(() => fit.fit()).observe(host);
 terminal.onResize(size => send(size));
 terminal.onData(input => send({ input }));
 
+function updatePicker() {
+    pickerSelection.textContent = picker.value || 'Choose scenario';
+    pickerSummary.setAttribute('aria-disabled', String(picker.disabled));
+}
+
+pickerSummary.addEventListener('click', event => {
+    if (picker.disabled) event.preventDefault();
+});
+pickerMenu.addEventListener('toggle', () => {
+    if (pickerMenu.open) picker.focus();
+});
+picker.addEventListener('change', updatePicker);
+picker.addEventListener('click', event => {
+    if (!(event.target instanceof HTMLOptionElement)) return;
+    pickerMenu.open = false;
+    pickerSummary.focus();
+});
+picker.addEventListener('keydown', event => {
+    if (event.key !== 'Enter' && event.key !== 'Escape') return;
+    event.preventDefault();
+    pickerMenu.open = false;
+    pickerSummary.focus();
+});
+
 document.querySelector('form').addEventListener('submit', event => {
     event.preventDefault();
     if (session || !picker.value) return;
 
     kittyPlacements.clear();
+    clearKittyFire();
     terminal.reset();
     const characterMap = picker.value === 'Character Map';
     unicode.activeVersion = characterMap ? characterMapUnicodeVersion : defaultUnicodeVersion;
@@ -180,7 +263,9 @@ document.querySelector('form').addEventListener('submit', event => {
     if (supportsKitty) url.searchParams.set('kitty', '1');
     const socket = new WebSocket(url);
     session = socket;
+    pickerMenu.open = false;
     picker.disabled = true;
+    updatePicker();
     run.disabled = true;
     stop.disabled = false;
     status.textContent = 'Starting ' + picker.value + '…';
@@ -189,11 +274,19 @@ document.querySelector('form').addEventListener('submit', event => {
         send({ cols: terminal.cols, rows: terminal.rows });
         terminal.focus();
     });
-    socket.addEventListener('message', event => terminal.write(event.data));
+    socket.addEventListener('message', event => {
+        terminal.write(event.data, () => {
+            if (socket.readyState === WebSocket.OPEN) {
+                socket.send(JSON.stringify({ outputConsumed: event.data.length }));
+            }
+        });
+    });
     socket.addEventListener('close', event => {
+        clearKittyFire();
         const returnFocus = document.activeElement === stop || terminal.element.contains(document.activeElement);
         session = undefined;
         picker.disabled = false;
+        updatePicker();
         run.disabled = false;
         stop.disabled = true;
         status.textContent = event.reason || (event.code === 1000 ? 'Scenario stopped.' : 'Connection closed.');
@@ -206,7 +299,8 @@ stop.addEventListener('click', () => {
 });
 
 async function prepareLinearBFonts() {
-    const source = 'local("Noto Sans Linear B"), local("Sans Serif Collection"), local("Apple Symbols")';
+    const source = 'local("NotoSansLinearB-Regular"), local("Noto Sans Linear B Regular"), '
+        + 'local("Sans Serif Collection"), local("Apple Symbols")';
     const probe = new FontFace('Linear B Measurement', source);
     await probe.load();
     document.fonts.add(probe);
@@ -258,6 +352,7 @@ async function loadScenarios() {
         }
         if ([...picker.options].some(option => option.value === 'Buttons')) picker.value = 'Buttons';
         picker.disabled = !picker.length;
+        updatePicker();
         run.disabled = !picker.length;
         status.textContent = picker.length ? 'Ready' : 'No scenarios available.';
     } catch (error) {

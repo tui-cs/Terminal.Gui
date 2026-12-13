@@ -68,6 +68,7 @@ test('browser terminal preserves grapheme widths and scenario layout', { timeout
         });
 
         await t.test('Markdown Tables keeps Unicode cells and aligned borders through the PTY', async () => {
+            await page.locator('#scenario-picker summary').click();
             await page.locator('#scenario').selectOption('Markdown Tables');
             await page.getByRole('button', { name: 'Run', exact: true }).click();
             await page.waitForFunction(() => {
@@ -100,8 +101,24 @@ test('browser terminal preserves grapheme widths and scenario layout', { timeout
             assert.deepEqual(layout.borders, layout.precedingBorders);
         });
 
+        async function jumpTo(codePoint) {
+            const jump = await page.evaluate(() => {
+                const buffer = terminal.buffer.active;
+                const header = buffer.getLine(buffer.viewportY).translateToString();
+                return { x: header.indexOf('Jump To:') + 11, cols: terminal.cols, rows: terminal.rows };
+            });
+            const screen = await page.locator('.xterm-screen').boundingBox();
+            await page.mouse.click(screen.x + (jump.x + 0.5) * screen.width / jump.cols,
+                screen.y + 0.5 * screen.height / jump.rows);
+            await page.keyboard.press('Home');
+            await page.keyboard.press('Shift+End');
+            await page.keyboard.type('U+' + codePoint.toString(16));
+            await page.keyboard.press('Enter');
+        }
+
         await t.test('switching Character Map ranges keeps glyphs in their columns', async () => {
             await page.getByRole('button', { name: 'Stop', exact: true }).click();
+            await page.locator('#scenario-picker summary').click();
             await page.locator('#scenario').selectOption('Character Map');
             await page.getByRole('button', { name: 'Run', exact: true }).click();
 
@@ -142,16 +159,20 @@ test('browser terminal preserves grapheme widths and scenario layout', { timeout
             await selectRange('Arabic');
             await page.keyboard.press('ArrowDown');
             await checkRow('U+00063_', ['ذ', 'ر', 'ز', 'س'], 1);
-            // Navigate the right-hand table until the trigrams are visible in the grid.
-            for (let i = 0; i < 30; i++) {
-                await page.keyboard.press('ArrowDown');
-                const visible = await page.evaluate(() => {
-                    const buffer = terminal.buffer.active;
-                    return Array.from({ length: terminal.rows }, (_, y) => buffer.getLine(buffer.viewportY + y))
-                        .some(line => line?.translateToString().startsWith('U+00263_'));
-                });
-                if (visible) break;
-                await page.waitForTimeout(120);
+            if (process.platform === 'win32') {
+                for (let i = 0; i < 30; i++) {
+                    await page.keyboard.press('ArrowDown');
+                    const visible = await page.evaluate(() => {
+                        const buffer = terminal.buffer.active;
+                        return Array.from({ length: terminal.rows }, (_, y) => buffer.getLine(buffer.viewportY + y))
+                            .some(line => line?.translateToString().startsWith('U+00263_'));
+                    });
+                    if (visible) break;
+                    await page.waitForTimeout(120);
+                }
+            } else {
+                // Avoid sending another key while the Unix PTY is still repainting the range table.
+                await jumpTo(0x2630);
             }
             await checkRow('U+00263_', ['☰', '☱', '☲', '☳', '☴', '☵', '☶', '☷'], 2);
         });
@@ -185,17 +206,8 @@ test('browser terminal preserves grapheme widths and scenario layout', { timeout
 
         for (const [range, point, expected] of rangeSamples) {
             await t.test(range + ' keeps glyphs in their columns from U+' + point.toString(16).toUpperCase(), async () => {
-                const jump = await page.evaluate(() => {
-                    const buffer = terminal.buffer.active;
-                    const header = buffer.getLine(buffer.viewportY).translateToString();
-                    return { x: header.indexOf('Jump To:') + 11, cols: terminal.cols, rows: terminal.rows };
-                });
+                await jumpTo(point);
                 const screen = await page.locator('.xterm-screen').boundingBox();
-                await page.mouse.click(screen.x + (jump.x + 0.5) * screen.width / jump.cols, screen.y + 0.5 * screen.height / jump.rows);
-                await page.keyboard.press('Home');
-                await page.keyboard.press('Shift+End');
-                await page.keyboard.type('U+' + point.toString(16));
-                await page.keyboard.press('Enter');
 
                 const label = 'U+' + (point >> 4).toString(16).padStart(5, '0') + '_';
                 await page.waitForFunction(({ label, range }) => {
@@ -233,7 +245,8 @@ test('browser terminal preserves grapheme widths and scenario layout', { timeout
                         clip: {
                             x: Math.round(screen.x + column * cellWidth),
                             y: Math.round(screen.y + position.y * cellHeight),
-                            width: Math.round(cellWidth * 3),
+                            // Leave space before the next glyph's antialiased edge on Unix.
+                            width: Math.round(cellWidth * (process.platform === 'win32' ? 3 : 2.5)),
                             height: Math.round(cellHeight)
                         }
                     });
@@ -304,6 +317,7 @@ test('browser terminal preserves grapheme widths and scenario layout', { timeout
 
         await t.test('leaving Character Map restores normal grapheme joining', async () => {
             await page.getByRole('button', { name: 'Stop', exact: true }).click();
+            await page.locator('#scenario-picker summary').click();
             await page.locator('#scenario').selectOption('Markdown Tables');
             await page.getByRole('button', { name: 'Run', exact: true }).click();
             await page.getByText('Running Markdown Tables', { exact: true }).waitFor();

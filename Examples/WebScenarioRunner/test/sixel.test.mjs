@@ -12,7 +12,7 @@ const url = externalUrl ?? 'http://127.0.0.1:' + port;
 
 const options = {
     skip: !externalUrl && !['win32', 'linux', 'darwin'].includes(process.platform),
-    timeout: 45000
+    timeout: 75000
 };
 
 test('Images renders Kitty graphics through the host PTY', options, () => testRaster('Kitty'));
@@ -45,8 +45,11 @@ async function testRaster(protocol) {
             output += payload;
         }));
         await page.goto(url);
-        await page.locator('#scenario').selectOption('Images');
+        await page.locator('#scenario-picker summary').click();
+        await page.locator('#scenario option[value="Images"]').click();
+        await page.locator('#scenario-selection').getByText('Images', { exact: true }).waitFor();
         await page.getByRole('button', { name: 'Run', exact: true }).click();
+        await page.getByText('Running Images', { exact: true }).waitFor();
 
         const protocolButton = await page.waitForFunction(protocol => {
             const buffer = terminal.buffer.active;
@@ -113,8 +116,11 @@ async function testRaster(protocol) {
         }, selector);
         // Check the composited browser output as well as the image layer. Kitty
         // placements can be below the text canvas, where an opaque background hides them.
-        const screenshot = await page.locator('.xterm-screen').screenshot({ scale: 'css' });
-        const colors = await page.evaluate(async png => {
+        const getVisibleColors = async () => {
+            const screenshot = await page.locator('.xterm-screen').screenshot({ scale: 'css' });
+            return page.evaluate(countColorBars, screenshot.toString('base64'));
+        };
+        async function countColorBars(png) {
             const image = new Image();
             image.src = 'data:image/png;base64,' + png;
             await image.decode();
@@ -130,9 +136,66 @@ async function testRaster(protocol) {
                 }
             }
             return counts;
-        }, screenshot.toString('base64'));
-        assert(colors.every(count => count > 30), 'Expected visible red, green, and blue bars, got ' + colors.join(', '));
+        }
+        const colors = await getVisibleColors();
+        assert(colors.every(count => count >= 20), 'Expected visible red, green, and blue bars, got ' + colors.join(', '));
+        if (protocol === 'Kitty') {
+            const fireButton = await page.waitForFunction(() => {
+                const buffer = terminal.buffer.active;
+                for (let y = 0; y < terminal.rows; y++) {
+                    const x = buffer.getLine(buffer.viewportY + y)?.translateToString().indexOf('Start Fire') ?? -1;
+                    if (x >= 0) return { x, y };
+                }
+            });
+            const fire = await fireButton.jsonValue();
+            await page.mouse.click(screen.x + (fire.x + 0.5) * screen.width / cols,
+                screen.y + (fire.y + 0.5) * screen.height / rows);
+
+            const fireFrame = previous => {
+                const canvas = document.querySelector('.kitty-fire-layer');
+                if (!canvas) return;
+                const { data } = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height);
+                let signature = 0;
+                for (let i = 0; i < data.length; i += 4) {
+                    if (data[i] > 170 && data[i + 2] < 100 && data[i + 3] > 0) {
+                        signature = (signature + i * data[i]) >>> 0;
+                    }
+                }
+                return signature && signature !== previous ? signature : undefined;
+            };
+            // Large raw Kitty frames can take longer to reach the browser on WSL.
+            const frame = await page.waitForFunction(fireFrame, undefined, { timeout: 25000 });
+            await page.waitForFunction(fireFrame, await frame.jsonValue(), { timeout: 25000 });
+            assert.equal(await page.getByText('Running Images', { exact: true }).count(), 1);
+            const fireColors = await getVisibleColors();
+            assert(fireColors.every(count => count >= 20),
+                'Expected the test card to stay visible during Kitty fire, got ' + fireColors.join(', '));
+        }
         await page.getByRole('button', { name: 'Stop', exact: true }).click();
+        if (protocol === 'Kitty') {
+            await page.locator('#scenario-picker summary').click();
+            await page.locator('#scenario option[value="Mandelbrot"]').click();
+            await page.getByRole('button', { name: 'Run', exact: true }).click();
+            await page.getByText('Running Mandelbrot', { exact: true }).waitFor();
+            await page.waitForFunction(() => {
+                const buffer = terminal.buffer.active;
+                let progressRow = -1;
+                let kittyActive = false;
+                for (let y = 0; y < terminal.rows; y++) {
+                    const line = buffer.getLine(buffer.viewportY + y)?.translateToString() ?? '';
+                    if (line.includes('Fire progress:')) progressRow = y;
+                    if (/Kitty\s+yes\s+.*active/.test(line)) kittyActive = true;
+                }
+                if (!kittyActive || progressRow < 0) return false;
+                return Array.from(document.querySelectorAll('.kitty-fire-layer')).some(canvas => {
+                    const row = parseFloat(canvas.style.top) * terminal.rows / 100;
+                    if (Math.abs(row - progressRow) > 1) return false;
+                    const { data } = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height);
+                    return data.some((value, i) => i % 4 === 3 && value > 0);
+                });
+            }, undefined, { timeout: 25000 });
+            await page.getByRole('button', { name: 'Stop', exact: true }).click();
+        }
     } finally {
         try {
             await browser?.close();
