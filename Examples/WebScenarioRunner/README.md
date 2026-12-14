@@ -2,6 +2,8 @@
 
 The local web host lists UICatalog scenarios through ScenarioRunner. Each run starts a separate ScenarioRunner process in a pseudoterminal. xterm.js displays its output and forwards input and window size changes over a WebSocket.
 
+The picker uses the shared [Terminal.Gui.Web](../../Terminal.Gui.Web/README.md) component. To embed a single application in a custom page, see [WebCustomApp](../WebCustomApp/README.md).
+
 ## Set up WebScenarioRunner
 
 On Windows, Linux, or macOS, install Node.js 22 or later with npm and a .NET 10 SDK compatible with the repository's [global.json](../../global.json). To check the tools, build ScenarioRunner, and install the web dependencies, run these commands from the repository root.
@@ -15,7 +17,7 @@ cd Examples/WebScenarioRunner
 npm ci
 ```
 
-On macOS, the project's `postinstall` script restores owner execute permission on the bundled `node-pty` `spawn-helper` for the running Node.js architecture (x64 or arm64). It runs automatically after `npm ci` and `npm install`. If you disabled install scripts, run `node fix-spawn-helper.mjs` from this directory before starting the host or running tests. A missing execute bit can cause `posix_spawnp failed`.
+On macOS, the project's `postinstall` script restores owner execute permission on the bundled `node-pty` `spawn-helper` for the running Node.js architecture (x64 or arm64). It runs automatically after `npm ci` and `npm install`. If you disabled install scripts, run `node ../../Terminal.Gui.Web/fix-spawn-helper.mjs` from this directory before starting the host or running tests. A missing execute bit can cause `posix_spawnp failed`.
 
 To pick up C# changes, run `dotnet build ../ScenarioRunner` from this directory. The host uses `../ScenarioRunner/bin/Debug/net10.0/ScenarioRunner.dll` by default.
 

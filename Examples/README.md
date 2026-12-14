@@ -8,6 +8,8 @@ This repository includes three ways to explore UICatalog scenarios.
 | [ScenarioRunner](ScenarioRunner/) | List, run, and benchmark scenarios from the command line. |
 | [WebScenarioRunner](WebScenarioRunner/README.md) | Run scenarios in a browser using a local ScenarioRunner process. |
 
+To embed your own Terminal.Gui application in a web page, see [WebCustomApp](WebCustomApp/README.md) and the [Terminal.Gui.Web embedding guide](../Terminal.Gui.Web/README.md).
+
 ## Run scenarios locally
 
 Run the following commands from the Terminal.Gui repository root with a .NET SDK compatible with [global.json](../global.json).
