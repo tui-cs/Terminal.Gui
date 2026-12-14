@@ -6,8 +6,8 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
 
-const externalUrl = process.env.SIXEL_TEST_URL;
-const port = process.env.SIXEL_TEST_PORT ?? '5180';
+const externalUrl = process.env.RASTER_TEST_URL;
+const port = process.env.RASTER_TEST_PORT ?? '5180';
 const url = externalUrl ?? 'http://127.0.0.1:' + port;
 
 const options = {

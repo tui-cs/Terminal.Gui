@@ -62,7 +62,7 @@ Run **Images** and select **Raster graphics**. The host enables Kitty and Sixel 
 
 To check for Kitty flicker, select **Kitty** under **Raster protocol** and click **Start Fire**. The color bars should stay visible as the fire animates. The Kitty regression samples the image layer on each browser animation frame to catch brief gaps between image placements.
 
-The Kitty and Sixel regressions run as part of `npm test` on all three platforms. To run just the raster tests after building ScenarioRunner and setting up Chromium or Edge, use `node --test test/sixel.test.mjs`. The test host listens on port 5180 by default. Set `SIXEL_TEST_PORT` to change it.
+The Kitty and Sixel regressions run as part of `npm test` on all three platforms. To run just the raster tests after building ScenarioRunner and setting up Chromium or Edge, use `node --test test/raster.test.mjs`. The test host listens on port 5180 by default. Set `RASTER_TEST_PORT` to change it.
 
 ### WSL
 
@@ -93,8 +93,8 @@ The browser is installed in your WSL user cache. Windows tests use their own bro
 To run the raster regressions from Windows against the running WSL host, use this command in the Windows checkout’s `Examples/WebScenarioRunner` directory:
 
 ```powershell
-$env:SIXEL_TEST_URL = 'http://127.0.0.1:5178'
-node --test test/sixel.test.mjs
+$env:RASTER_TEST_URL = 'http://127.0.0.1:5178'
+node --test test/raster.test.mjs
 ```
 
 The tests check the capability matrix, Kitty or Sixel bytes on the WebSocket, and the visible color bars in the browser. The Kitty regression also checks that the fire animates while the raster image remains visible and that the fire progress bar renders.
@@ -107,6 +107,6 @@ From PowerShell, query the scenario endpoint:
 (Invoke-WebRequest http://127.0.0.1:5180/scenarios -TimeoutSec 2).StatusCode
 ```
 
-Status `200` means the host is responding. A connection error or timeout means it did not respond. Use port 5180 for the Sixel test host, 5178 for a regular `npm start`, or the port you configured. If you set `SIXEL_TEST_URL`, use that host’s URL.
+Status `200` means the host is responding. A connection error or timeout means it did not respond. Use port 5180 for the raster test host, 5178 for a regular `npm start`, or the port you configured. If you set `RASTER_TEST_URL`, use that host’s URL.
 
-The Sixel test stops the host it starts on success or ordinary failure. Forcibly terminating the test runner can prevent cleanup. When you set `SIXEL_TEST_URL`, the test leaves the existing host running. To stop it, set `PORT` to the host’s port and run `npm stop` from this directory. In WSL, you can also run `PORT=5178 node stop.mjs`, substituting the host’s port.
+Each raster test stops its own host on success or ordinary failure. Forcibly terminating the test runner can prevent cleanup. When you set `RASTER_TEST_URL`, the tests leave the existing host running. To stop it, set `PORT` to the host’s port and run `npm stop` from this directory. In WSL, you can also run `PORT=5178 node stop.mjs`, substituting the host’s port.
