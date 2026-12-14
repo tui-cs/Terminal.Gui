@@ -2,6 +2,8 @@
 
 This example embeds a C# counter in a custom HTML page using [Terminal.Gui.Web](../../Terminal.Gui.Web/README.md). The web page controls the connection. The .NET app owns the counter, buttons and keyboard handling.
 
+![The Terminal.Gui counter embedded in a browser with a Disconnect button](browser.png)
+
 ## Run locally
 
 Install Node.js 22 or later with npm and a .NET SDK compatible with [global.json](../../global.json). From the repository root, run these commands.
@@ -18,6 +20,8 @@ This example installs a local copy of [@terminal-gui/web](../../Terminal.Gui.Web
 Open [the counter](http://127.0.0.1:5177). Click **Increment** or **Reset**, or use Tab and Space. To start over, click **Disconnect** and then **New session**. Open a second tab to try an independent counter. To stop the host, press Ctrl+C.
 
 To run the same application directly in your terminal, run `dotnet run --project Examples/WebCustomApp` from the repository root.
+
+![Incrementing and resetting the same counter in a native terminal](counter.gif)
 
 ## Customize the example
 

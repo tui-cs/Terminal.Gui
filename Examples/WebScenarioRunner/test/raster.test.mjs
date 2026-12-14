@@ -148,6 +148,7 @@ async function testRaster(protocol) {
                 }
             });
             const fire = await fireButton.jsonValue();
+            // Codex - GPT-6
             // A screenshot after the animation advances misses blank frames between placements.
             // Track a pixel inside the red bar on every browser frame, starting before the click.
             const monitor = await page.evaluateHandle(selector => {
