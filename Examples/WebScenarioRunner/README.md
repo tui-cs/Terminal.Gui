@@ -2,14 +2,28 @@
 
 The local web host lists UICatalog scenarios through ScenarioRunner. Each run starts a separate ScenarioRunner process in a pseudoterminal. xterm.js displays its output and forwards input and window size changes over a WebSocket.
 
-## Run locally
+## Set up WebScenarioRunner
 
-The web host runs on Windows, Linux, and macOS. Install Node.js 22 or later and the .NET SDK selected by the repository's `global.json`. From the repository root, run the following commands in PowerShell on Windows or in a terminal on Linux or macOS:
+On Windows, Linux, or macOS, install Node.js 22 or later with npm and a .NET 10 SDK compatible with the repository's [global.json](../../global.json). To check the tools, build ScenarioRunner, and install the web dependencies, run these commands from the repository root.
 
 ```sh
+node --version
+npm --version
+dotnet --version
 dotnet build Examples/ScenarioRunner/ScenarioRunner.csproj
 cd Examples/WebScenarioRunner
 npm ci
+```
+
+On macOS, the project's `postinstall` script restores owner execute permission on the bundled `node-pty` `spawn-helper` for the running Node.js architecture (x64 or arm64). It runs automatically after `npm ci` and `npm install`. If you disabled install scripts, run `node fix-spawn-helper.mjs` from this directory before starting the host or running tests. A missing execute bit can cause `posix_spawnp failed`.
+
+To pick up C# changes, run `dotnet build ../ScenarioRunner` from this directory. The host uses `../ScenarioRunner/bin/Debug/net10.0/ScenarioRunner.dll` by default.
+
+## Run locally
+
+To start the interactive host, run this command from `Examples/WebScenarioRunner`.
+
+```sh
 npm start
 ```
 
@@ -29,15 +43,18 @@ To shut down the web host, press Ctrl+C in the terminal running it. If the host 
 
 If npm blocks the `node-pty` install scripts on a platform that needs to build the native module, approve that package's scripts using `npm install-scripts approve node-pty` and follow the [node-pty build prerequisites](https://github.com/microsoft/node-pty#dependencies).
 
-## Run the Unicode regression tests
+## Run the browser tests
 
-After building ScenarioRunner and running `npm ci`, run `npm test` from this directory. On Windows, the tests use Microsoft Edge if Playwright's Chromium is missing. To install Playwright's Chromium, run:
+To run the Unicode, Kitty, and Sixel tests after setup, install Playwright's headless Chromium and run the suite from `Examples/WebScenarioRunner`. The tests start and stop their own hosts, so you can skip `npm start`.
 
-```powershell
-npx playwright-core install chromium
+```sh
+npx playwright-core install chromium --only-shell
+npm test
 ```
 
-To use an existing Chromium-based browser, set `BROWSER_EXECUTABLE` to its executable path before running `npm test`. The test starts its own loopback server on port 5179. Set `TEST_PORT` to use another port.
+For subsequent runs, use `npm test` alone. Repeat the browser installation after upgrading Playwright. On Windows, the tests use Microsoft Edge if the full Playwright Chromium executable is missing. To use Playwright Chromium on Windows, omit `--only-shell` from the install command. To use an existing Chromium-based browser, set `BROWSER_EXECUTABLE` to its executable path before running `npm test`.
+
+The Unicode tests use loopback port 5179. Set `TEST_PORT` to use another port.
 
 ## Run and test raster graphics
 

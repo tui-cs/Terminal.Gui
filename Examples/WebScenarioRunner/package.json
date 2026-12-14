@@ -5,7 +5,8 @@
   "scripts": {
     "start": "node server.mjs",
     "stop": "node stop.mjs",
-    "test": "node --test --test-concurrency=1"
+    "test": "node --test --test-concurrency=1",
+    "postinstall": "node fix-spawn-helper.mjs"
   },
   "engines": {
     "node": ">=22"
