@@ -6,19 +6,13 @@
     "start": "node server.mjs",
     "stop": "node stop.mjs",
     "test": "node --test --test-concurrency=1",
-    "postinstall": "node ../../Terminal.Gui.Web/fix-spawn-helper.mjs"
+    "postinstall": "node node_modules/@terminal-gui/web/fix-spawn-helper.mjs"
   },
   "engines": {
     "node": ">=22"
   },
   "dependencies": {
-    "@xterm/addon-fit": "0.12.0-beta.336",
-    "@xterm/addon-image": "0.10.0-beta.335",
-    "@xterm/addon-unicode-graphemes": "0.5.0-beta.334",
-    "@xterm/addon-webgl": "0.20.0-beta.333",
-    "@xterm/xterm": "6.1.0-beta.340",
-    "node-pty": "^1.1.0",
-    "ws": "^8.18.3"
+    "@terminal-gui/web": "file:../../Terminal.Gui.Web"
   },
   "devDependencies": {
     "playwright-core": "1.66.0"

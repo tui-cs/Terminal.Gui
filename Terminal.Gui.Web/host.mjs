@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
+import './fix-spawn-helper.mjs';
 
 // ConPTY startup requires the executable's full path on Windows.
 export const dotnet = process.platform === 'win32'
@@ -14,8 +15,7 @@ export function startTerminalHost({
     port = Number(process.env.PORT ?? 5178)
 }) {
     const baseUrl = new URL('http://127.0.0.1:' + port);
-    // Resolve the native module and browser assets from the embedding project's install.
-    const require = createRequire(entry);
+    const require = createRequire(import.meta.url);
     const pty = require('node-pty');
     const { WebSocket, WebSocketServer } = require('ws');
     const assets = new Map([

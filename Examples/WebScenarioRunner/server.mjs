@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { dotnet, startTerminalHost } from '../../Terminal.Gui.Web/host.mjs';
+import { dotnet, startTerminalHost } from '@terminal-gui/web';
 
 const cwd = fileURLToPath(new URL('../../', import.meta.url));
 const runner = process.env.SCENARIO_RUNNER_DLL ??

@@ -1,5 +1,5 @@
 import { fileURLToPath } from 'node:url';
-import { startTerminalHost } from '../../Terminal.Gui.Web/host.mjs';
+import { startTerminalHost } from '@terminal-gui/web';
 
 const dll = fileURLToPath(new URL('bin/Debug/net10.0/WebCustomApp.dll', import.meta.url));
 startTerminalHost({

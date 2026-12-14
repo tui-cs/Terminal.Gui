@@ -2,7 +2,26 @@
 
 Embed a Terminal.Gui application in a page you design. The browser component uses xterm.js. The local Node.js host starts a .NET process in a pseudoterminal for each WebSocket connection. The app runs with Terminal.Gui's ANSI driver.
 
-Start with [WebCustomApp](../Examples/WebCustomApp/README.md) for a single application or [WebScenarioRunner](../Examples/WebScenarioRunner/README.md) for a picker. Both examples consume these source files directly. The modules have no published npm package yet.
+In the Terminal.Gui checkout, start with [WebCustomApp](../Examples/WebCustomApp/README.md) for a single application or [WebScenarioRunner](../Examples/WebScenarioRunner/README.md) for a picker. Both examples install the private development package `@terminal-gui/web` from source. The archive excludes the examples.
+
+## Install in another project
+
+To create a local npm archive, install Node.js 22 or later with npm and run these commands from the Terminal.Gui repository root.
+
+```sh
+cd Terminal.Gui.Web
+npm pack
+```
+
+To use the archive in an existing npm project, copy the generated `.tgz` file into that project's directory and run the following command there.
+
+```sh
+npm install ./terminal-gui-web-0.1.0-dev.0.tgz
+```
+
+The archive contains the local host, browser component and styles. npm installs xterm.js, its add-ons, node-pty and ws as dependencies. The host checks the macOS PTY helper's execute permission at startup. Platforms without a matching node-pty prebuild require the [native build prerequisites](https://github.com/microsoft/node-pty#dependencies).
+
+Create `index.html`, `app.js` and `server.mjs` together using the snippets below. Build your Terminal.Gui app separately and install its required .NET runtime on the host. The example uses the ANSI driver.
 
 ## Embed the terminal
 
@@ -14,7 +33,7 @@ To create a page, include the shared stylesheet and give the terminal element a 
 <script type="module" src="/app.js"></script>
 ```
 
-To start the default application, add the following to `app.js`.
+The host serves the browser module at `/terminal-gui.js`. To start the default application, add the following to `app.js`.
 
 ```js
 import { createTerminalGui } from './terminal-gui.js';
@@ -40,7 +59,7 @@ Pass these options to `connect()`. Ordinary applications can use the defaults.
 
 | Option | Purpose |
 | --- | --- |
-| `params` | Select a configured application, for example `{ app: 'counter' }`. |
+| `params` | Select a configured application with `client.connect({ params: { app: 'counter' } })`. |
 | `isolatedCells` | Preserve cell boundaries in grids of individual Unicode characters. For Linear B glyphs, call `await client.prepareLinearBFonts()` before connecting if a supported local font is available. |
 | `overlays` | Draw transparent raw Kitty RGBA frames on separate canvases above existing images. |
 | `persistent` | Keep Kitty placements visible during text repaints until the placement changes or is deleted. |
@@ -49,11 +68,11 @@ The image compatibility code uses internals of the pinned xterm image add-on. To
 
 ## Configure the local host
 
-To embed a different .NET app, copy the [WebCustomApp](../Examples/WebCustomApp/) web files and npm manifests into a sibling example directory. In `server.mjs`, set the DLL path and any fixed arguments on the server.
+To select the app, set the DLL path and any fixed arguments in `server.mjs`. Replace the sample path with the path to your built app.
 
 ```js
 import { fileURLToPath } from 'node:url';
-import { startTerminalHost } from '../../Terminal.Gui.Web/host.mjs';
+import { startTerminalHost } from '@terminal-gui/web';
 
 const dll = fileURLToPath(new URL('./bin/Debug/net10.0/MyApp.dll', import.meta.url));
 startTerminalHost({
@@ -62,8 +81,25 @@ startTerminalHost({
 });
 ```
 
-Run `npm ci` in the embedding project. The host resolves its Node dependencies there and serves the project's `index.html` and `app.js` alongside the terminal modules and styles. The host defaults to port 5178. To override it, set `PORT` or pass `port`. To set the .NET process working directory, pass `cwd`.
+To start the host, run `node server.mjs` and open [the local page](http://127.0.0.1:5178). The host serves the project's `index.html` and `app.js` alongside the terminal modules and styles. The host defaults to port 5178. To override it, set `PORT` or pass `port`. To set the .NET process working directory, pass `cwd`.
 
 The empty map key selects the default application. To offer multiple apps, add named entries with fixed argument arrays. The browser selects a key through the `app` query parameter. [WebScenarioRunner](../Examples/WebScenarioRunner/server.mjs) shows how to change the selector and serve a JSON list.
 
 **Local use only.** Run the host as a dedicated process on IPv4 loopback. Each launched app inherits the host user's environment and filesystem access. Separate processes provide independent UI state without sandboxing. Keep this development host off public networks.
+
+## Develop and test the package
+
+Both example projects use `file:../../Terminal.Gui.Web` and set `install-links=true` in their project-local `.npmrc`. This installs a copy of the package with its dependencies. To pick up changes to the shared source, stop the example, run `npm ci` in its directory and restart it. To update dependency versions, regenerate both example lockfiles with `npm install --package-lock-only`.
+
+To test the package from the repository root, run these commands with the .NET 10 SDK and Node.js 22 or later.
+
+```sh
+dotnet build Examples/WebCustomApp
+cd Examples/WebCustomApp
+npm ci
+npx playwright-core install chromium
+cd ../../Terminal.Gui.Web
+npm test
+```
+
+The test packs the library, creates a temporary npm project with nested dependencies, copies the built counter and web UI, runs the browser session test and removes the temporary project. It uses port 5181 by default, so run it separately from the original counter test or set `TEST_PORT` to a free port.

@@ -17,7 +17,7 @@ cd Examples/WebScenarioRunner
 npm ci
 ```
 
-On macOS, the project's `postinstall` script restores owner execute permission on the bundled `node-pty` `spawn-helper` for the running Node.js architecture (x64 or arm64). It runs automatically after `npm ci` and `npm install`. If you disabled install scripts, run `node ../../Terminal.Gui.Web/fix-spawn-helper.mjs` from this directory before starting the host or running tests. A missing execute bit can cause `posix_spawnp failed`.
+On macOS, the example's `postinstall` script restores owner execute permission on the bundled `node-pty` helper for the running Node.js architecture. The host repeats this check at startup, including after an install with scripts disabled.
 
 To pick up C# changes, run `dotnet build ../ScenarioRunner` from this directory. The host uses `../ScenarioRunner/bin/Debug/net10.0/ScenarioRunner.dll` by default.
 
@@ -28,6 +28,8 @@ To start the interactive host, run this command from `Examples/WebScenarioRunner
 ```sh
 npm start
 ```
+
+This example installs a local copy of [@terminal-gui/web](../../Terminal.Gui.Web/README.md). To pick up changes in `Terminal.Gui.Web`, stop the host, run `npm ci` again in this directory and restart it.
 
 Open [the scenario picker](http://127.0.0.1:5178). The first item is selected by default. Choose any scenario and click **Run**. To end the session or choose another scenario, click **Stop**.
 

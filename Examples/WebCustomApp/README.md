@@ -13,6 +13,8 @@ npm ci
 npm start
 ```
 
+This example installs a local copy of [@terminal-gui/web](../../Terminal.Gui.Web/README.md). To pick up changes in `Terminal.Gui.Web`, stop the host, run `npm ci` again in this directory and restart it.
+
 Open [the counter](http://127.0.0.1:5177). Click **Increment** or **Reset**, or use Tab and Space. To start over, click **Disconnect** and then **New session**. Open a second tab to try an independent counter. To stop the host, press Ctrl+C.
 
 To run the same application directly in your terminal, run `dotnet run --project Examples/WebCustomApp` from the repository root.
@@ -35,4 +37,4 @@ npx playwright-core install chromium
 npm test
 ```
 
-The test starts its own host on port 5181. Set `TEST_PORT` to change it or `BROWSER_EXECUTABLE` to select an installed Chromium-based browser. On macOS, the npm postinstall script restores execute permission on the bundled PTY helper. If install scripts are disabled, run `node ../../Terminal.Gui.Web/fix-spawn-helper.mjs` manually.
+The test starts its own host on port 5181. Set `TEST_PORT` to change it or `BROWSER_EXECUTABLE` to select an installed Chromium-based browser. On macOS, the example's `postinstall` script restores owner execute permission on the bundled `node-pty` helper for the running Node.js architecture. The host repeats this check at startup, including after an install with scripts disabled.
