@@ -148,6 +148,30 @@ async function testRaster(protocol) {
                 }
             });
             const fire = await fireButton.jsonValue();
+            // A screenshot after the animation advances misses blank frames between placements.
+            // Track a pixel inside the red bar on every browser frame, starting before the click.
+            const monitor = await page.evaluateHandle(selector => {
+                const canvas = document.querySelector(selector);
+                const { data } = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height);
+                const red = [];
+                for (let i = 0; i < data.length; i += 4) {
+                    if (data[i] > 170 && data[i + 1] < 100 && data[i + 2] < 100 && data[i + 3]) red.push(i / 4);
+                }
+                if (!red.length) throw new Error('Missing red bar before starting fire');
+                const pixel = red[Math.floor(red.length / 2)];
+                const x = pixel % canvas.width;
+                const y = Math.floor(pixel / canvas.width);
+                const result = { frames: 0, missing: 0 };
+                function sample() {
+                    const layer = document.querySelector(selector);
+                    const rgba = layer?.getContext('2d').getImageData(x, y, 1, 1).data;
+                    result.frames++;
+                    if (!rgba || !rgba[3]) result.missing++;
+                    result.request = requestAnimationFrame(sample);
+                }
+                sample();
+                return result;
+            }, selector);
             await page.mouse.click(screen.x + (fire.x + 0.5) * screen.width / cols,
                 screen.y + (fire.y + 0.5) * screen.height / rows);
 
@@ -168,6 +192,12 @@ async function testRaster(protocol) {
             await page.waitForFunction(fireFrame, await frame.jsonValue(), { timeout: 25000 });
             assert.equal(await page.getByText('Running Images', { exact: true }).count(), 1);
             const fireColors = await getVisibleColors();
+            const { frames, missing } = await monitor.evaluate(result => {
+                cancelAnimationFrame(result.request);
+                return result;
+            });
+            assert(frames > 1);
+            assert.equal(missing, 0, `Kitty test card disappeared in ${missing} of ${frames} frames during fire`);
             assert(fireColors.every(count => count >= 20),
                 'Expected the test card to stay visible during Kitty fire, got ' + fireColors.join(', '));
         }

@@ -77,7 +77,8 @@ function enableKittyPlacements(addon) {
     // Terminal.Gui uses d=i to clear placements before reusing the upload.
     const handler = addon._handlers?.get('kitty');
     const storage = handler?._kittyStorage;
-    if (!storage || typeof handler._handleDelete !== 'function' || typeof handler._handlePlacement !== 'function'
+    if (typeof storage?._storage?.render !== 'function' || typeof handler._handleDelete !== 'function'
+        || typeof handler._handlePlacement !== 'function'
         || typeof handler._displayImage !== 'function' || typeof handler._createBitmap !== 'function') return false;
 
     // Images and Mandelbrot send fire as raw transmit-and-display frames. The add-on's
@@ -121,6 +122,22 @@ function enableKittyPlacements(addon) {
     };
 
     const placements = kittyPlacements;
+    // Fire redraws blank cells under the card before the asynchronous Kitty put
+    // restores its tiles. Keep the last complete image layer across text repaints.
+    const render = storage._storage.render.bind(storage._storage);
+    let placementsChanged = false;
+    function invalidatePlacements() {
+        placementsChanged = true;
+    }
+    terminal.onResize(invalidatePlacements);
+    terminal.buffer.onBufferChange(invalidatePlacements);
+    storage._storage.render = range => {
+        if (picker.value !== 'Images' || !placements.size) return render(range);
+        if (!placementsChanged) return;
+        placementsChanged = false;
+        return render({ start: 0, end: terminal.rows - 1 });
+    };
+
     function removePlacement(imageId, placementIds, placementId) {
         const storageId = placementIds?.get(placementId);
         if (storageId === undefined) return;
@@ -137,6 +154,10 @@ function enableKittyPlacements(addon) {
     handler._handleDelete = command => {
         const placementIds = placements.get(command.id);
         if (command.deleteSelector === 'i' || command.deleteSelector === 'I') {
+            if (placementIds) {
+                invalidatePlacements();
+                terminal.refresh(0, terminal.rows - 1);
+            }
             for (const [key, canvas] of kittyFirePlacements) {
                 const [id, placementId] = key.split(':').map(Number);
                 if (id !== command.id || (command.placementId && placementId !== command.placementId)) continue;
@@ -169,6 +190,7 @@ function enableKittyPlacements(addon) {
             removePlacement(command.id, placements.get(command.id), placementId);
             if (!placements.has(command.id)) placements.set(command.id, new Map());
             placements.get(command.id).set(placementId, storageId);
+            invalidatePlacements();
         }
         // With C=1, placement restores the cursor and can leave the image rows outside the dirty range.
         terminal.refresh(0, terminal.rows - 1);

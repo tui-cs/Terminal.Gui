@@ -60,6 +60,8 @@ The Unicode tests use loopback port 5179. Set `TEST_PORT` to use another port.
 
 Run **Images** and select **Raster graphics**. The host enables Kitty and Sixel rendering on native Windows with node-pty’s bundled ConPTY, and on Linux and macOS with a Unix PTY. Use the **Raster protocol** selector to switch between them. The browser applies a compatibility fix for the pinned xterm.js add-on so Terminal.Gui can clear Kitty placements and reuse uploaded images.
 
+To check for Kitty flicker, select **Kitty** under **Raster protocol** and click **Start Fire**. The color bars should stay visible as the fire animates. The Kitty regression samples the image layer on each browser animation frame to catch brief gaps between image placements.
+
 The Kitty and Sixel regressions run as part of `npm test` on all three platforms. To run just the raster tests after building ScenarioRunner and setting up Chromium or Edge, use `node --test test/sixel.test.mjs`. The test host listens on port 5180 by default. Set `SIXEL_TEST_PORT` to change it.
 
 ### WSL
