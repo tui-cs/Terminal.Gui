@@ -37,7 +37,7 @@ To check Unicode rendering, run **Markdown Tables** and inspect the row with `�
 
 In **Character Map**, use the right-hand table to navigate through Arabic and the ranges around Box Drawing. The prototype uses prerelease xterm.js packages for newer Unicode width tables and WebGL to position glyphs on the cell grid. Browsers without WebGL use the DOM renderer, where some fallback fonts can still cause visual drift.
 
-Character Map uses the browser’s system fonts. When a supported Linear B font is installed, the browser measures its glyphs and scales wide signs to fit their cells. It draws a dashed box for U+FFFC while retaining the original code point for selection and copying.
+All scenarios use the same Terminal.Gui.Web renderer and the browser’s system fonts. When a supported Linear B font is installed, the browser measures its glyphs and scales wide signs to fit their cells. It draws a dashed box for U+FFFC while retaining the original code point for selection and copying.
 
 The host forwards browser resize events to the PTY. On Windows, shrinking the browser can leave stale cells at the right edge. To redraw from a clean screen, stop and rerun the scenario at the new size.
 

@@ -24,9 +24,11 @@ try {
         cpSync(join(example, path), join(project, path), { recursive: true });
     }
 
+    cpSync(join(root, 'test'), join(project, 'test'), { recursive: true });
+
     // No example postinstall hook or top-level xterm/PTY dependencies to mask packaging errors.
     npm(project, 'install', '--install-strategy=nested', '--no-audit', '--no-fund');
-    execFileSync(process.execPath, ['--test', 'test/counter.test.mjs'], { cwd: project, stdio: 'inherit' });
+    execFileSync(process.execPath, ['--test', '--test-concurrency=1'], { cwd: project, stdio: 'inherit' });
 } finally {
     rmSync(project, { recursive: true, force: true });
 }

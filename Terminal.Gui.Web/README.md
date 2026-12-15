@@ -53,18 +53,15 @@ Each mount owns its xterm instance, resize observer and connection. The componen
 - To remove the terminal from a page, call `client.dispose()`. This closes the session and releases rendering resources.
 - To inspect the terminal, use `client.connected`, `client.terminal` and `client.imageAddon`.
 
-### Optional session settings
+### Rendering defaults
 
-Pass these options to `connect()`. Ordinary applications can use the defaults.
+Every application uses the same renderer with `client.connect()`. The component handles grapheme widths, space-separated glyphs, U+FFFC markers, Kitty overlays and Sixel images automatically. It scales Linear B glyphs when a supported local font is available. The host and app still need to support the selected graphics protocol.
 
-| Option | Purpose |
-| --- | --- |
-| `params` | Select a configured application with `client.connect({ params: { app: 'counter' } })`. |
-| `isolatedCells` | Preserve cell boundaries in grids of individual Unicode characters. For Linear B glyphs, call `await client.prepareLinearBFonts()` before connecting if a supported local font is available. |
-| `overlays` | Draw transparent raw Kitty RGBA frames on separate canvases above existing images. |
-| `persistent` | Keep Kitty placements visible during text repaints until the placement changes or is deleted. |
+To select a named application, use `client.connect({ params: { app: 'counter' } })`. The selection controls which process starts. It has no effect on rendering.
 
-The image compatibility code uses internals of the pinned xterm image add-on. To verify dependency updates, run the Unicode and raster tests in WebScenarioRunner and the session test in WebCustomApp.
+To upgrade an existing integration, remove calls to `client.prepareLinearBFonts()` and drop the `isolatedCells`, `overlays` and `persistent` options from `connect()`. Keep any `params` used to select the application. The renderer now distinguishes standalone marks after spaces from marks joined to a base character, even across separate writes.
+
+The compatibility code depends on the pinned xterm Unicode and image add-ons. To verify an update, run the package tests below and the Unicode and raster tests in WebScenarioRunner.
 
 ## Configure the local host
 
@@ -102,4 +99,6 @@ cd ../../Terminal.Gui.Web
 npm test
 ```
 
-The test packs the library, creates a temporary npm project with nested dependencies, copies the built counter and web UI, runs the browser session test and removes the temporary project. It uses port 5181 by default, so run it separately from the original counter test or set `TEST_PORT` to a free port.
+The package test installs the archive in a temporary npm project with nested dependencies. It runs the counter session test against the built .NET app, then exercises the default renderer with a simulated WebSocket. The renderer tests check glyph boundaries, Kitty overlay deletion and the pixels of a Sixel image alongside a Kitty placement.
+
+The test host uses port 5181 by default. To run these tests alongside WebCustomApp's own tests, set `TEST_PORT` to a different free port.

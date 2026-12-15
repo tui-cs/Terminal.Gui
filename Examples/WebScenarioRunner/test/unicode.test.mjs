@@ -315,14 +315,13 @@ test('browser terminal preserves grapheme widths and scenario layout', { timeout
             });
         }
 
-        await t.test('leaving Character Map restores normal grapheme joining', async () => {
+        await t.test('leaving Character Map clears markers and keeps the same Unicode provider', async () => {
             await page.getByRole('button', { name: 'Stop', exact: true }).click();
             await page.locator('#scenario-picker summary').click();
             await page.locator('#scenario').selectOption('Markdown Tables');
             await page.getByRole('button', { name: 'Run', exact: true }).click();
             await page.getByText('Running Markdown Tables', { exact: true }).waitFor();
             assert.equal(await page.evaluate(() => terminal.unicode.activeVersion), defaultUnicodeVersion);
-            assert.doesNotMatch(await page.evaluate(() => terminal.options.fontFamily), /Linear B Cells/);
             await page.locator('.object-replacement').waitFor({ state: 'detached' });
         });
 

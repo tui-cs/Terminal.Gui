@@ -30,6 +30,8 @@ To run the same application directly in your terminal, run `dotnet run --project
 - [server.mjs](server.mjs) selects the DLL that runs for each connection.
 - [CounterWindow.cs](CounterWindow.cs) defines the Terminal.Gui interface.
 
+To embed an app that uses Unicode, Kitty or Sixel, keep the same `counter.connect()` call shown in [app.js](app.js). The [shared renderer](../../Terminal.Gui.Web/README.md#rendering-defaults) handles glyph spacing and graphics automatically.
+
 To pick up C# changes, rebuild the project. To change the surrounding web page, edit the HTML or JavaScript and reload the browser.
 
 ## Test

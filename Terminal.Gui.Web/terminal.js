@@ -4,10 +4,12 @@ import './unicode-graphemes.js';
 import './webgl.js';
 import './image.js';
 
+let fontId = 0;
+
 // Each mount owns its xterm instance, graphics layers and WebSocket.
 export function createTerminalGui(host, { endpoint = '/session', onOpen, onClose, ...options } = {}) {
     const systemFonts = options.fontFamily ?? 'monospace, "Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji"';
-    const linearBFontFamily = 'Linear B Cells';
+    const linearBFontFamily = 'Linear B Cells ' + ++fontId;
     const terminal = new Terminal({
         fontFamily: systemFonts,
         rescaleOverlappingGlyphs: true,
@@ -34,21 +36,25 @@ export function createTerminalGui(host, { endpoint = '/session', onOpen, onClose
         },
         dispose() { graphemes.dispose(); }
     });
-    const defaultUnicodeVersion = unicode.activeVersion;
-    const graphemeProvider = unicodeProviders.get(defaultUnicodeVersion);
-    const isolatedVersion = 'isolated-cells';
+    const graphemeProvider = unicodeProviders.get(unicode.activeVersion);
+    // xterm stores width and join in the low three bits and the provider state
+    // in the next 24. Carry a space boundary across writes without mutable state.
+    const spaceBoundary = 1 << 27;
     unicode.register({
-        version: isolatedVersion,
+        version: 'terminal-gui',
         wcwidth: codePoint => graphemeProvider.wcwidth(codePoint),
         charProperties(codePoint, preceding) {
-            // In a grid of isolated scalars, spaces separate columns.
-            // Keep DOT REPH from consuming its following space, and SARA AM and
-            // the halfwidth Katakana voicing marks from consuming the preceding one.
-            const startsCell = codePoint === 0x20 || codePoint === 0x0E33 || codePoint === 0x0EB3
+            // Keep column separators independent of preceding prepend marks.
+            if (codePoint === 0x20) return graphemeProvider.charProperties(codePoint, 0) | spaceBoundary;
+            // SARA AM and halfwidth voicing marks join a base, but not a spacer.
+            const afterSpace = (preceding & spaceBoundary) !== 0;
+            const spacingMark = codePoint === 0x0E33 || codePoint === 0x0EB3
                 || codePoint === 0xFF9E || codePoint === 0xFF9F;
-            return graphemeProvider.charProperties(codePoint, startsCell ? 0 : preceding);
+            const previous = afterSpace && spacingMark ? 0 : preceding & ~spaceBoundary;
+            return graphemeProvider.charProperties(codePoint, previous);
         }
     });
+    unicode.activeVersion = 'terminal-gui';
     terminal.loadAddon(fit);
     terminal.open(host);
 
@@ -66,8 +72,6 @@ export function createTerminalGui(host, { endpoint = '/session', onOpen, onClose
     const imageAddon = new ImageAddon.ImageAddon({ sixelSupport: true, kittySupport: true });
     terminal.loadAddon(imageAddon);
 
-    let overlayFrames = false;
-    let persistentPlacements = false;
     const kittyPlacements = new Map();
     const overlayCanvases = new Map();
 
@@ -83,7 +87,8 @@ export function createTerminalGui(host, { endpoint = '/session', onOpen, onClose
         // Terminal.Gui uses d=i to clear placements before reusing the upload.
         const handler = addon._handlers?.get('kitty');
         const storage = handler?._kittyStorage;
-        if (typeof storage?._storage?.render !== 'function' || typeof handler._handleDelete !== 'function'
+        if (typeof storage?._storage?.render !== 'function' || !storage._storage._images
+            || !storage._storageIdToKittyId || typeof handler._handleDelete !== 'function'
             || typeof handler._handlePlacement !== 'function'
             || typeof handler._displayImage !== 'function' || typeof handler._createBitmap !== 'function') return false;
 
@@ -91,7 +96,7 @@ export function createTerminalGui(host, { endpoint = '/session', onOpen, onClose
         // cell storage would replace underlying tiles even under transparent pixels.
         const displayImage = handler._displayImage.bind(handler);
         handler._displayImage = async (image, command) => {
-            if (!overlayFrames || command.action !== 'T' || command.format !== 32
+            if (command.action !== 'T' || command.format !== 32
                 || command.cursorMovement !== 1 || command.zIndex !== -1 || !command.columns || !command.rows) {
                 return displayImage(image, command);
             }
@@ -106,7 +111,7 @@ export function createTerminalGui(host, { endpoint = '/session', onOpen, onClose
                 let canvas = overlayCanvases.get(key);
                 if (!canvas) {
                     canvas = document.createElement('canvas');
-                    canvas.className = 'kitty-fire-layer';
+                    canvas.className = 'kitty-overlay';
                     canvas.setAttribute('aria-hidden', 'true');
                     Object.assign(canvas.style, { position: 'absolute', pointerEvents: 'none', zIndex: '4' });
                     screen.append(canvas);
@@ -138,7 +143,10 @@ export function createTerminalGui(host, { endpoint = '/session', onOpen, onClose
         terminal.onResize(invalidatePlacements);
         terminal.buffer.onBufferChange(invalidatePlacements);
         storage._storage.render = range => {
-            if (!persistentPlacements || !placements.size) return render(range);
+            // Sixel shares this store and must still follow normal cell repaints.
+            if (!placements.size || storage._storage._images.size !== storage._storageIdToKittyId.size) {
+                return render(range);
+            }
             if (!placementsChanged) return;
             placementsChanged = false;
             return render({ start: 0, end: terminal.rows - 1 });
@@ -205,41 +213,34 @@ export function createTerminalGui(host, { endpoint = '/session', onOpen, onClose
         return true;
     }
     const screen = host.querySelector('.xterm-screen');
-    const objectReplacement = document.createElement('span');
-    objectReplacement.className = 'object-replacement';
-    objectReplacement.setAttribute('aria-hidden', 'true');
-
-    terminal.onRender(() => {
-        let position;
-        if (unicode.activeVersion === isolatedVersion) {
-            const buffer = terminal.buffer.active;
-            for (let y = buffer.viewportY; y < buffer.viewportY + terminal.rows; y++) {
-                const line = buffer.getLine(y);
-                if (!line?.translateToString().includes('\uFFFC')) continue;
-                for (let x = 0; x < line.length; x++) {
-                    if (line.getCell(x).getChars() === '\uFFFC') {
-                        position = { x, y: y - buffer.viewportY };
-                        break;
-                    }
-                }
-                break;
+    // Chromium paints no glyph for U+FFFC. Mark each visible cell without
+    // altering the text that users select and copy. Only scan repainted rows.
+    const markers = new Map();
+    terminal.onRender(({ start, end }) => {
+        const buffer = terminal.buffer.active;
+        for (const [row, elements] of markers) {
+            if (row < terminal.rows && (row < start || row > end)) continue;
+            for (const element of elements) element.remove();
+            markers.delete(row);
+        }
+        for (let row = start; row <= end; row++) {
+            const line = buffer.getLine(buffer.viewportY + row);
+            if (!line?.translateToString().includes('\uFFFC')) continue;
+            const elements = [];
+            for (let col = 0; col < terminal.cols; col++) {
+                if (line.getCell(col)?.getChars() !== '\uFFFC') continue;
+                const marker = document.createElement('span');
+                marker.className = 'object-replacement';
+                marker.setAttribute('aria-hidden', 'true');
+                marker.style.left = col / terminal.cols * 100 + '%';
+                marker.style.top = row / terminal.rows * 100 + '%';
+                marker.style.width = 100 / terminal.cols + '%';
+                marker.style.height = 100 / terminal.rows + '%';
+                screen.append(marker);
+                elements.push(marker);
             }
+            markers.set(row, elements);
         }
-
-        if (!position) {
-            objectReplacement.remove();
-            return;
-        }
-
-        // Chromium treats U+FFFC as an inline object and paints no glyph, even with a font outline.
-        // Draw its visible marker over the cell while preserving the original character in the buffer.
-        const width = screen.clientWidth / terminal.cols;
-        const height = screen.clientHeight / terminal.rows;
-        objectReplacement.style.left = position.x * width + 'px';
-        objectReplacement.style.top = position.y * height + 'px';
-        objectReplacement.style.width = width + 'px';
-        objectReplacement.style.height = height + 'px';
-        if (!objectReplacement.isConnected) screen.append(objectReplacement);
     });
 
     function send(message) {
@@ -254,7 +255,7 @@ export function createTerminalGui(host, { endpoint = '/session', onOpen, onClose
     async function prepareLinearBFonts() {
         const source = 'local("NotoSansLinearB-Regular"), local("Noto Sans Linear B Regular"), '
             + 'local("Sans Serif Collection"), local("Apple Symbols")';
-        const probe = new FontFace('Linear B Measurement', source);
+        const probe = new FontFace(linearBFontFamily + ' Measurement', source);
         await probe.load();
         document.fonts.add(probe);
 
@@ -262,7 +263,7 @@ export function createTerminalGui(host, { endpoint = '/session', onOpen, onClose
         const context = document.createElement('canvas').getContext('2d');
         context.font = size + systemFonts;
         const cellWidth = Math.floor(context.measureText('W').width) - 1;
-        context.font = size + '"Linear B Measurement"';
+        context.font = size + '"' + probe.family + '"';
         const rangesByScale = new Map();
         const characters = [];
         for (let point = 0x10000; point <= 0x100FF; point++) {
@@ -292,15 +293,16 @@ export function createTerminalGui(host, { endpoint = '/session', onOpen, onClose
     let disposed = false;
     let fontStyles;
 
-    function connect({ params, isolatedCells = false, overlays = false, persistent = false } = {}) {
+    // Load only the Linear B ranges. Other characters keep the app's font stack.
+    prepareLinearBFonts().then(() => {
+        if (!disposed) terminal.options.fontFamily = '"' + linearBFontFamily + '", ' + systemFonts;
+    }).catch(() => { /* Keep system fonts when no supported local face exists. */ });
+
+    function connect({ params } = {}) {
         if (disposed || session) throw new Error('Terminal is disposed or already connected');
-        overlayFrames = overlays;
-        persistentPlacements = persistent;
         kittyPlacements.clear();
         clearOverlays();
         terminal.reset();
-        unicode.activeVersion = isolatedCells ? isolatedVersion : defaultUnicodeVersion;
-        terminal.options.fontFamily = isolatedCells ? '"' + linearBFontFamily + '", ' + systemFonts : systemFonts;
         fit.fit();
         const url = new URL(endpoint, location.href);
         url.protocol = url.protocol === 'https:' || url.protocol === 'wss:' ? 'wss:' : 'ws:';
@@ -347,7 +349,7 @@ export function createTerminalGui(host, { endpoint = '/session', onOpen, onClose
     }
 
     return {
-        terminal, imageAddon, connect, disconnect, dispose, prepareLinearBFonts,
+        terminal, imageAddon, connect, disconnect, dispose,
         get connected() { return session?.readyState === WebSocket.OPEN; }
     };
 }

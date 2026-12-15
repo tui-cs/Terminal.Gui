@@ -177,7 +177,7 @@ async function testRaster(protocol) {
                 screen.y + (fire.y + 0.5) * screen.height / rows);
 
             const fireFrame = previous => {
-                const canvas = document.querySelector('.kitty-fire-layer');
+                const canvas = document.querySelector('.kitty-overlay');
                 if (!canvas) return;
                 const { data } = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height);
                 let signature = 0;
@@ -218,7 +218,7 @@ async function testRaster(protocol) {
                     if (/Kitty\s+yes\s+.*active/.test(line)) kittyActive = true;
                 }
                 if (!kittyActive || progressRow < 0) return false;
-                return Array.from(document.querySelectorAll('.kitty-fire-layer')).some(canvas => {
+                return Array.from(document.querySelectorAll('.kitty-overlay')).some(canvas => {
                     const row = parseFloat(canvas.style.top) * terminal.rows / 100;
                     if (Math.abs(row - progressRow) > 1) return false;
                     const { data } = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height);

@@ -38,13 +38,7 @@ document.querySelector('form').addEventListener('submit', event => {
     event.preventDefault();
     if (run.disabled || !picker.value) return;
 
-    const scenario = picker.value;
-    client.connect({
-        params: { scenario },
-        isolatedCells: scenario === 'Character Map',
-        overlays: scenario === 'Images' || scenario === 'Mandelbrot',
-        persistent: scenario === 'Images'
-    });
+    client.connect({ params: { scenario: picker.value } });
     pickerMenu.open = false;
     picker.disabled = true;
     updatePicker();
@@ -73,7 +67,6 @@ async function loadScenarios() {
             onClose
         });
         ({ terminal, imageAddon } = client);
-        await client.prepareLinearBFonts().catch(() => {});
         const response = await fetch('/scenarios');
         if (!response.ok) throw new Error('HTTP ' + response.status);
         const scenarios = await response.json();

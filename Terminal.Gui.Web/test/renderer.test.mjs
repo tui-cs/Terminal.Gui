@@ -1,0 +1,87 @@
+// Codex - GPT-6
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { existsSync } from 'node:fs';
+import { test } from 'node:test';
+import { chromium } from 'playwright-core';
+
+test('a default terminal renders mixed glyphs and graphics without scenario settings', { timeout: 45000 }, async t => {
+    const port = process.env.TEST_PORT ?? '5181';
+    const server = spawn(process.execPath, ['server.mjs'], {
+        env: { ...process.env, PORT: port }, stdio: ['ignore', 'pipe', 'inherit']
+    });
+    const closed = once(server, 'close');
+    t.after(async () => {
+        server.kill();
+        await closed;
+    });
+    await Promise.race([
+        once(server.stdout, 'data'),
+        closed.then(([code]) => { throw new Error('Host exited with code ' + code); })
+    ]);
+    const executablePath = process.env.BROWSER_EXECUTABLE;
+    const channel = !executablePath && process.platform === 'win32' && !existsSync(chromium.executablePath())
+        ? 'msedge' : undefined;
+    const browser = await chromium.launch({ executablePath, channel });
+    t.after(() => browser.close());
+    const page = await browser.newPage();
+    page.setDefaultTimeout(5000);
+    // Keep the installed host and renderer, but supply deterministic PTY output.
+    await page.route('**/app.js', route => route.fulfill({
+        contentType: 'text/javascript',
+        body: `
+            import { createTerminalGui } from './terminal-gui.js';
+            window.client = createTerminalGui(document.querySelector('#counter'));
+            client.connect();
+        `
+    }));
+    let socket;
+    await page.routeWebSocket(/\/session\?/, ws => { socket = ws; });
+    await page.goto('http://127.0.0.1:' + port);
+    await page.waitForFunction(() => client.connected);
+
+    await t.test('preserve both spacing marks and joined text across writes', async () => {
+        socket.send(' ');
+        await page.waitForFunction(() => client.terminal.buffer.active.cursorX === 1);
+        socket.send('ำ ຳ ﾞ ﾟ น้ำ ນ້ຳ ｶﾞ é \uFFFC \uFFFC');
+        await page.waitForFunction(() => document.querySelectorAll('.object-replacement').length === 2);
+        const cells = await page.evaluate(() => {
+            const buffer = client.terminal.buffer.active;
+            return Array.from({ length: buffer.cursorX }, (_, x) => buffer.getLine(0).getCell(x).getChars());
+        });
+        assert.deepEqual(cells, [' ', 'ำ', ' ', 'ຳ', ' ', 'ﾞ', ' ', 'ﾟ', ' ', 'น้ำ', ' ', 'ນ້ຳ', ' ', 'ｶﾞ', ' ', 'é', ' ', '\uFFFC', ' ', '\uFFFC']);
+        socket.send('\x1b[2J\x1b[H');
+        await page.locator('.object-replacement').waitFor({ state: 'detached' });
+    });
+
+    await t.test('display and delete a raw Kitty overlay', async () => {
+        socket.send('\x1b_Ga=T,f=32,i=42,p=1,s=1,v=1,c=2,r=1,z=-1,C=1,q=2,m=0;/wAA/w==\x1b\\');
+        const overlay = page.locator('.kitty-overlay');
+        await overlay.waitFor();
+        assert.deepEqual(await overlay.evaluate(canvas =>
+            [...canvas.getContext('2d').getImageData(0, 0, 1, 1).data]), [255, 0, 0, 255]);
+        socket.send('\x1b_Ga=d,d=i,i=42\x1b\\');
+        await overlay.waitFor({ state: 'detached' });
+    });
+
+    await t.test('paint Sixel alongside an existing Kitty placement', async () => {
+        // Green Kitty image at the origin and red Sixel image three rows below.
+        socket.send('\x1b[H\x1b_Ga=t,f=32,i=7,s=1,v=1,q=2,m=0;AP8A/w==\x1b\\'
+            + '\x1b_Ga=p,i=7,p=1,x=0,y=0,w=1,h=1,c=2,r=1,z=-1,C=1,q=2\x1b\\');
+        const hasColors = includeSixel => {
+            const layer = document.querySelector('.xterm-image-layer-top');
+            if (!layer) return false;
+            const context = layer.getContext('2d');
+            const green = context.getImageData(1, 1, 1, 1).data;
+            if (green[1] < 200 || !green[3]) return false;
+            if (!includeSixel) return true;
+            const y = Math.round(layer.height * 3 / client.terminal.rows);
+            const red = context.getImageData(1, y + 1, 1, 1).data;
+            return red[0] > 200 && red[1] < 30 && red[3] === 255;
+        };
+        await page.waitForFunction(hasColors, false);
+        socket.send('\x1b[4;1H\x1bP0;0;0q#1;2;100;0;0#1!12~\x1b\\');
+        await page.waitForFunction(hasColors, true);
+    });
+});
