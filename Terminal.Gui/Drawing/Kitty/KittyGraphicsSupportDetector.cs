@@ -1,21 +1,21 @@
 namespace Terminal.Gui.Drawing;
 
 /// <summary>
-///     Detects whether the active terminal supports the Kitty graphics protocol by inspecting
-///     well-known environment variables set by Kitty-compatible terminals.
+///     Detects whether the active terminal supports the Kitty graphics protocol using a direct RGB query.
 /// </summary>
 /// <remarks>
 ///     <para>
-///         Detection checks the following environment variables in order:
+///         If the query is unavailable or times out without a reply, detection checks:
 ///         <list type="number">
 ///             <item><c>KITTY_WINDOW_ID</c> — set by the Kitty terminal emulator.</item>
 ///             <item><c>TERM_PROGRAM</c> equal to <c>kitty</c>, <c>ghostty</c>, or <c>rio</c>.</item>
+///             <item><c>TERM_PROGRAM</c> equal to <c>iTerm.app</c> with <c>TERM_PROGRAM_VERSION</c> 3.5.6 or later.</item>
 ///         </list>
 ///     </para>
 ///     <para>
 ///         When support is confirmed, the detector attempts to derive the pixel-per-cell
-///         <see cref="KittyGraphicsSupportResult.Resolution"/> via ANSI window-size queries
-///         (the same fallback used by <see cref="SixelSupportDetector"/>).
+///         <see cref="KittyGraphicsSupportResult.Resolution"/> via an ANSI cell-size query,
+///         falling back to window-size queries.
 ///     </para>
 /// </remarks>
 public class KittyGraphicsSupportDetector
@@ -49,19 +49,103 @@ public class KittyGraphicsSupportDetector
     {
         ArgumentNullException.ThrowIfNull (resultCallback);
 
-        KittyGraphicsSupportResult result = new ()
+        if (_driver?.GetInputProcessor ()?.GetParser () is not AnsiResponseParserBase parser || _driver.IsLegacyConsole)
         {
-            IsSupported = IsKittySupportedByEnvironment ()
-        };
+            ResolveSupport (IsKittySupportedByEnvironment (), resultCallback);
 
-        if (!result.IsSupported || _driver is null)
+            return;
+        }
+
+        int imageId = Random.Shared.Next (1, int.MaxValue);
+        string idParameter = $"i={imageId}";
+        bool completed = false;
+
+        parser.KittyGraphicsReply += OnGraphicsReply;
+
+        try
+        {
+            // Send DA1 in the same write. Its reply ends the query on terminals that ignore APC.
+            _driver.QueueAnsiRequest (new AnsiEscapeSequenceRequest
+            {
+                Request = $"\x1b_Ga=q,{idParameter},t=d,f=24,s=1,v=1;AAAA{EscSeqUtils.ST}{EscSeqUtils.CSI_SendDeviceAttributes.Request}",
+                Terminator = "c",
+                Value = "?",
+                ResponseReceived = _ => Complete (false),
+                Abandoned = () => Complete (IsKittySupportedByEnvironment ())
+            });
+        }
+        catch (Exception ex) when (!completed && ex is IOException or NotSupportedException)
+        {
+            completed = true;
+            parser.KittyGraphicsReply -= OnGraphicsReply;
+            resultCallback (new KittyGraphicsSupportResult { IsSupported = IsKittySupportedByEnvironment () });
+        }
+        catch
+        {
+            parser.KittyGraphicsReply -= OnGraphicsReply;
+
+            throw;
+        }
+
+        return;
+
+        void OnGraphicsReply (string reply)
+        {
+            int separator = reply.IndexOf (';');
+
+            if (separator < 0 || !reply [3..separator].Split (',').Contains (idParameter))
+            {
+                return;
+            }
+
+            Complete (reply [(separator + 1)..^2] == "OK");
+        }
+
+        void Complete (bool supported)
+        {
+            if (completed)
+            {
+                return;
+            }
+
+            completed = true;
+            parser.KittyGraphicsReply -= OnGraphicsReply;
+            ResolveSupport (supported, resultCallback);
+        }
+    }
+
+    private void ResolveSupport (bool supported, Action<KittyGraphicsSupportResult> resultCallback)
+    {
+        KittyGraphicsSupportResult result = new () { IsSupported = supported };
+
+        if (!result.IsSupported || _driver is null || _driver.IsLegacyConsole)
         {
             resultCallback (result);
 
             return;
         }
 
-        TryComputeResolution (result, resultCallback);
+        QueueRequest (EscSeqUtils.CSI_RequestSixelResolution,
+                      response =>
+                      {
+                          System.Text.RegularExpressions.Match match =
+                              System.Text.RegularExpressions.Regex.Match (response, @"\[6;(\d+);(\d+)t$");
+
+                          if (!match.Success
+                              || !int.TryParse (match.Groups [1].Value, out int height)
+                              || !int.TryParse (match.Groups [2].Value, out int width)
+                              || width <= 0
+                              || height <= 0)
+                          {
+                              TryComputeResolution (result, resultCallback);
+
+                              return;
+                          }
+
+                          result.Resolution = new Size (width, height);
+                          resultCallback (result);
+                      },
+                      () => TryComputeResolution (result, resultCallback));
     }
 
     private static bool IsKittySupportedByEnvironment ()
@@ -74,6 +158,12 @@ public class KittyGraphicsSupportDetector
         }
 
         string? termProgram = Environment.GetEnvironmentVariable ("TERM_PROGRAM");
+
+        if (string.Equals (termProgram, "iTerm.app", StringComparison.OrdinalIgnoreCase))
+        {
+            return Version.TryParse (Environment.GetEnvironmentVariable ("TERM_PROGRAM_VERSION"), out Version? version)
+                   && version >= new Version (3, 5, 6);
+        }
 
         return string.Equals (termProgram, "kitty", StringComparison.OrdinalIgnoreCase)
                || string.Equals (termProgram, "ghostty", StringComparison.OrdinalIgnoreCase)

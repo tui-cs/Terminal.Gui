@@ -42,6 +42,8 @@ app.Init ();
 
 Drivers expose raster protocol detection through `IDriver.KittyGraphicsSupport` and `IDriver.SixelSupport`, plus matching change events. Kitty graphics is the preferred raster protocol when supported. Sixel remains the fallback for terminals that do not support Kitty graphics. `IOutput.UseKittyGraphics` selects the Kitty output path; when it is false and Sixel is supported, raster commands are emitted as Sixel.
 
+Automatic detection queues the Kitty graphics probe before the Sixel probe. If the Sixel result arrives first, the driver publishes it after the final Kitty result, which includes cell sizing when Kitty is supported. A pending probe can leave its capability property `null` while the application continues drawing text.
+
 ## See Also
 
 - [Drivers Deep Dive](~/docs/drivers.md)

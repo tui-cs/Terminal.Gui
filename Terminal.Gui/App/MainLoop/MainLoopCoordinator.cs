@@ -295,44 +295,81 @@ internal class MainLoopCoordinator<TInputRecord> : IMainLoopCoordinator, IInline
             QueueDeviceAttributesProbe (_driver, startupGate);
         }
 
-        // Detect sixel support via DAR query.
-        // Follows the same async callback pattern as TerminalColorDetector above.
         if (!_driver.IsLegacyConsole)
         {
-            try
-            {
-                SixelSupportDetector sixelDetector = new (_driver);
-
-                sixelDetector.Detect (result =>
-                                      {
-                                          _driver.SetSixelSupport (result);
-                                          Logging.Trace ($"app: Sixel support: {result.IsSupported}, Resolution: {result.Resolution}");
-                                      });
-            }
-            catch (Exception ex)
-            {
-                Logging.Warning ($"Sixel support detection failed: {ex.Message}");
-            }
-
-            try
-            {
-                KittyGraphicsSupportDetector kittyDetector = new (_driver);
-
-                kittyDetector.Detect (result =>
-                                      {
-                                          _driver.SetKittyGraphicsSupport (result);
-                                          Logging.Trace ($"app: Kitty graphics support: {result.IsSupported}, Resolution: {result.Resolution}");
-                                      });
-            }
-            catch (Exception ex)
-            {
-                Logging.Warning ($"Kitty graphics support detection failed: {ex.Message}");
-            }
+            QueueRasterGraphicsProbes (_driver, () => app?.TopRunnableView?.SetNeedsDraw ());
         }
-
 
         _startupSemaphore.Release ();
         Trace.Lifecycle (app?.MainThreadId.ToString (), "Driver", $"_input: {_input}, _output: {_output}");
+    }
+
+    internal static void QueueRasterGraphicsProbes (IDriver driver, Action requestRedraw)
+    {
+        SixelSupportResult? pendingSixel = null;
+        bool kittyComplete = false;
+
+        try
+        {
+            KittyGraphicsSupportDetector kittyDetector = new (driver);
+            kittyDetector.Detect (CompleteKittyDetection);
+        }
+        catch (Exception ex)
+        {
+            Logging.Warning ($"Kitty graphics support detection failed: {ex.Message}");
+
+            if (!kittyComplete)
+            {
+                CompleteKittyDetection (new KittyGraphicsSupportResult ());
+            }
+        }
+
+        try
+        {
+            SixelSupportDetector sixelDetector = new (driver);
+            sixelDetector.Detect (result =>
+                                  {
+                                      // Keep Auto from drawing Sixel while Kitty is still resolving support and cell size.
+                                      if (!kittyComplete)
+                                      {
+                                          pendingSixel = result;
+
+                                          return;
+                                      }
+
+                                      PublishSixelSupport (result);
+                                  });
+        }
+        catch (Exception ex)
+        {
+            Logging.Warning ($"Sixel support detection failed: {ex.Message}");
+        }
+
+        return;
+
+        void CompleteKittyDetection (KittyGraphicsSupportResult result)
+        {
+            kittyComplete = true;
+            driver.SetKittyGraphicsSupport (result);
+            Logging.Trace ($"app: Kitty graphics support: {result.IsSupported}, Resolution: {result.Resolution}");
+
+            if (pendingSixel is { } sixel)
+            {
+                pendingSixel = null;
+                PublishSixelSupport (sixel);
+
+                return;
+            }
+
+            requestRedraw ();
+        }
+
+        void PublishSixelSupport (SixelSupportResult result)
+        {
+            driver.SetSixelSupport (result);
+            Logging.Trace ($"app: Sixel support: {result.IsSupported}, Resolution: {result.Resolution}");
+            requestRedraw ();
+        }
     }
 
     internal static void QueueDeviceAttributesProbe (IDriver driver, IAnsiStartupGate startupGate)
