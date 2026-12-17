@@ -1,17 +1,9 @@
 name: Notify clet
 
-# Fires repository_dispatch to tui-cs/clet so that every TG develop NuGet
-# publish and every TG release tag drives a matching clet build/publish.
-# See tui-cs/clet#30 and tui-cs/clet D-020 for context.
-#
-# Design notes:
-#   - The version comes from the `published-version` artifact uploaded by
-#     publish.yml. This is deterministic — no NuGet search-API race.
-#   - We then request the exact .nupkg from NuGet's flat container until
-#     it is downloadable.
-#   - Channel is derived from the triggering workflow's branch:
-#     develop ⇒ tg-develop-published, anything else (main, release
-#     branches like v2.1.0-rc.4, tags) ⇒ tg-main-published.
+# Only a successful tagged publish with a new primary NuGet upload can notify clet.
+# Use the artifact from that publish attempt and wait for its exact version.
+# For recovery, verify clet did not start, then run its Release workflow
+# on main with the original artifact's tg_version (the version field).
 
 on:
   workflow_run:
@@ -25,34 +17,37 @@ permissions:
 jobs:
   notify-clet:
     runs-on: ubuntu-latest
-    if: ${{ github.event.workflow_run.conclusion == 'success' }}
+    if: ${{ github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch != 'develop' && github.run_attempt == '1' }}
     steps:
-      - name: Download published-version artifact
+      - name: Download Terminal.Gui publish result
         uses: actions/download-artifact@v8
         with:
-          name: published-version
+          name: terminal-gui-publish-result-${{ github.event.workflow_run.run_attempt }}
           run-id: ${{ github.event.workflow_run.id }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Determine version + channel
+      - name: Verify new tagged NuGet upload
         id: version
         run: |
-          TG_VER=$(cat version.txt | tr -d '[:space:]')
-          if [ -z "$TG_VER" ]; then
-            echo "::error::Empty version.txt from upstream publish workflow"
-            exit 1
-          fi
-          echo "tg_version=$TG_VER" >> "$GITHUB_OUTPUT"
-          BRANCH="${{ github.event.workflow_run.head_branch }}"
-          if [ "$BRANCH" = "develop" ]; then
-            echo "event_type=tg-develop-published" >> "$GITHUB_OUTPUT"
-            echo "Channel: develop ($TG_VER from $BRANCH)"
-          else
-            echo "event_type=tg-main-published" >> "$GITHUB_OUTPUT"
-            echo "Channel: main ($TG_VER from $BRANCH)"
-          fi
+          node <<'NODE'
+          const fs = require('node:fs');
+          const { ref, version, status } = JSON.parse(fs.readFileSync('publish-result.json', 'utf8'));
+          const taggedRef = /^refs\/tags\/v[^\s\p{Cc}]*$/u;
+          const semVer = /^[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
+          if (typeof ref !== 'string' || !taggedRef.test(ref) ||
+              typeof version !== 'string' || !semVer.test(version) ||
+              ![201, 202, 409].includes(status)) {
+            throw new Error('Invalid Terminal.Gui publish evidence');
+          }
+          if (status === 409) {
+            console.log('NuGet already had this version. Skipping clet notification.');
+          } else {
+            fs.appendFileSync(process.env.GITHUB_OUTPUT, `tg_version=${version}\n`);
+          }
+          NODE
 
       - name: Wait for the NuGet package to become downloadable
+        if: steps.version.outputs.tg_version != ''
         env:
           TG_VERSION: ${{ steps.version.outputs.tg_version }}
         run: |
@@ -88,11 +83,23 @@ jobs:
           echo "::error::Timed out after 30 minutes waiting for $url"
           exit 1
 
+      - name: Create clet dispatch token
+        if: steps.version.outputs.tg_version != ''
+        id: clet-dispatch-token
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ vars.CLET_DISPATCH_APP_CLIENT_ID }}
+          private-key: ${{ secrets.CLET_DISPATCH_APP_PRIVATE_KEY }}
+          owner: tui-cs
+          repositories: clet
+          permission-contents: write
+
       - name: Dispatch to tui-cs/clet
+        if: steps.version.outputs.tg_version != ''
         uses: peter-evans/repository-dispatch@v4
         with:
-          token: ${{ secrets.CLET_DISPATCH_PAT }}
+          token: ${{ steps.clet-dispatch-token.outputs.token }}
           repository: tui-cs/clet
-          event-type: ${{ steps.version.outputs.event_type }}
+          event-type: tg-main-published
           client-payload: |
             {"tg_version": "${{ steps.version.outputs.tg_version }}"}

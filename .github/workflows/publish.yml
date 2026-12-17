@@ -113,30 +113,58 @@ jobs:
         fi
 
     - name: Publish Terminal.Gui.${{ steps.gitversion.outputs.SemVer }} to NuGet.org
+      if: github.ref == 'refs/heads/develop'
       env:
         NUGET_API_KEY: ${{ steps.nuget-credential.outputs.api-key }}
       run: dotnet nuget push Terminal.Gui/bin/Release/Terminal.Gui.${{ steps.gitversion.outputs.SemVer }}.nupkg --skip-duplicate --api-key "$NUGET_API_KEY" --source https://api.nuget.org/v3/index.json
+
+    - name: Publish tagged Terminal.Gui package to NuGet.org
+      id: tagged-package
+      if: startsWith(github.ref, 'refs/tags/v')
+      env:
+        NUGET_API_KEY: ${{ steps.nuget-credential.outputs.api-key }}
+        TG_VERSION: ${{ steps.gitversion.outputs.SemVer }}
+      run: |
+        package="Terminal.Gui/bin/Release/Terminal.Gui.$TG_VERSION.nupkg"
+        # A duplicate is harmless, but only 201/202 confirms a new upload.
+        status=$(curl --silent --show-error --max-time 300 --output /dev/null \
+          --write-out '%{http_code}' --request PUT \
+          --header "X-NuGet-ApiKey: $NUGET_API_KEY" --form "package=@$package" \
+          https://www.nuget.org/api/v2/package)
+        case "$status" in
+          201|202) echo "NuGet accepted Terminal.Gui $TG_VERSION (HTTP $status)." ;;
+          409) echo "Terminal.Gui $TG_VERSION already exists on NuGet." ;;
+          *) echo "::error::NuGet package upload failed (HTTP $status)."; exit 1 ;;
+        esac
+        node -e 'console.log(JSON.stringify({
+          ref: process.env.GITHUB_REF,
+          version: process.env.TG_VERSION,
+          status: Number(process.argv[1])
+        }))' "$status" > publish-result.json
+        echo "status=$status" >> "$GITHUB_OUTPUT"
+
+    # Scope the handoff to the publish attempt so a duplicate rerun cannot reuse a fresh upload.
+    - name: Upload Terminal.Gui publish result
+      if: startsWith(github.ref, 'refs/tags/v')
+      uses: actions/upload-artifact@v4
+      with:
+        name: terminal-gui-publish-result-${{ github.run_attempt }}
+        path: publish-result.json
+        if-no-files-found: error
+        retention-days: 7
+
+    - name: Publish tagged Terminal.Gui symbols to NuGet.org
+      if: steps.tagged-package.outputs.status == '201' || steps.tagged-package.outputs.status == '202' || steps.tagged-package.outputs.status == '409'
+      env:
+        NUGET_API_KEY: ${{ steps.nuget-credential.outputs.api-key }}
+        TG_VERSION: ${{ steps.gitversion.outputs.SemVer }}
+      run: dotnet nuget push "Terminal.Gui/bin/Release/Terminal.Gui.$TG_VERSION.snupkg" --skip-duplicate --api-key "$NUGET_API_KEY" --source https://api.nuget.org/v3/index.json
 
     - name: Publish Terminal.Gui.Interop.Spectre.${{ steps.gitversion.outputs.SemVer }} to NuGet.org
       env:
         NUGET_API_KEY: ${{ steps.nuget-credential.outputs.api-key }}
       run: dotnet nuget push Terminal.Gui.Interop.Spectre/bin/Release/Terminal.Gui.Interop.Spectre.${{ steps.gitversion.outputs.SemVer }}.nupkg --skip-duplicate --api-key "$NUGET_API_KEY" --source https://api.nuget.org/v3/index.json
 
-    # Deterministic version handoff to notify-clet.yml. Avoids the NuGet
-    # search-API indexing lag that caused tui-cs/clet to skip TG develop.37
-    # (see clet workflow run 25406348354). notify-clet.yml downloads this
-    # artifact via workflow_run + actions/download-artifact and then polls
-    # NuGet flat-container until the version is restorable.
-    - name: Record published version for notify-clet
-      run: echo "${{ steps.gitversion.outputs.SemVer }}" > version.txt
-
-    - name: Upload published-version artifact
-      uses: actions/upload-artifact@v4
-      with:
-        name: published-version
-        path: version.txt
-        retention-days: 7
-    
     # - name: Delist old NuGet packages
     #   if: startsWith(github.ref, 'refs/tags/v')
     #   shell: pwsh
