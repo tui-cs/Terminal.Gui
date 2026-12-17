@@ -9,12 +9,14 @@ internal static class SuspendHelper
 
     internal static void WithScreenSwitch (IOutput output, Action suspend)
     {
-        KittyKeyboardFlags flags = (output as OutputBase)?.PushedKittyKeyboardFlags ?? KittyKeyboardFlags.None;
+        OutputBase? outputBase = output as OutputBase;
         bool switchScreen = output is not AnsiOutput { AppModel: AppModel.Inline };
 
-        if (flags != KittyKeyboardFlags.None)
+        if (outputBase is { PushedKittyKeyboardFlags: not KittyKeyboardFlags.None } activeOutput)
         {
             output.Write (EscSeqUtils.CSI_DisableKittyKeyboardFlags);
+            activeOutput.PendingKittyKeyboardFlags = activeOutput.PushedKittyKeyboardFlags;
+            activeOutput.PushedKittyKeyboardFlags = KittyKeyboardFlags.None;
         }
 
         try
@@ -34,9 +36,12 @@ internal static class SuspendHelper
                 output.Write (EscSeqUtils.CSI_SaveCursorAndActivateAltBufferNoBackscroll);
             }
 
-            if (flags != KittyKeyboardFlags.None)
+            if (outputBase is { PendingKittyKeyboardFlags: not KittyKeyboardFlags.None } resumingOutput)
             {
+                KittyKeyboardFlags flags = resumingOutput.PendingKittyKeyboardFlags;
                 output.Write (EscSeqUtils.CSI_EnableKittyKeyboardFlags (flags));
+                resumingOutput.PushedKittyKeyboardFlags = flags;
+                resumingOutput.PendingKittyKeyboardFlags = KittyKeyboardFlags.None;
             }
         }
     }
