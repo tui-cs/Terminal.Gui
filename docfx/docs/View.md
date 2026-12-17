@@ -257,9 +257,27 @@ See the [Scrolling Deep Dive](scrolling.md).
 - `Text` - The View's text content
 - `Title` - The View's title (shown in Border)
 - `TextFormatter` - Handles text formatting and alignment
-- `TextDirection` - Text direction (LeftRight, RightToLeft, TopToBottom)
-- `TextAlignment` - Text alignment (Left, Centered, Right, Justified)
-- `VerticalTextAlignment` - Vertical alignment (Top, Middle, Bottom, Justified)
+- <xref:Terminal.Gui.ViewBase.View.TextDirection> - Direction within a line and order of rows or columns
+- <xref:Terminal.Gui.ViewBase.View.TextAlignment> - Horizontal alignment (Start, Center, End, Fill)
+- <xref:Terminal.Gui.ViewBase.View.VerticalTextAlignment> - Vertical alignment (Start, Center, End, Fill)
+
+#### Text direction
+
+To keep a View in a fixed direction, set <xref:Terminal.Gui.ViewBase.View.TextDirection>. To let its text determine the direction, leave the property unset. Automatic direction uses the first strong Unicode bidirectional character in the View's text. Latin letters establish left-to-right (LTR) direction. Arabic and Hebrew letters establish right-to-left (RTL) direction. Spaces, emoji, and weak digits such as `123` can precede the first strong character without setting the direction. [Unicode paragraph direction rules](https://www.unicode.org/reports/tr9/#The_Paragraph_Level)
+
+When text is empty or has no strong character, Windows uses the active keyboard layout when it can resolve the layout to a culture. Switching layouts updates eligible Views on the next draw pass. On other platforms, or when the Windows layout is unavailable, the fallback is the thread's RTL UI culture if present, otherwise the thread's formatting culture.
+
+The eight <xref:Terminal.Gui.Text.TextDirection> values combine two axes. Horizontal text uses the first part of the name for movement within each row and the second for row order. Vertical text uses the first part for movement within each column and the second for column order. For example, `RightLeft_BottomTop` is horizontal with bottom-to-top row order, and `BottomTop_RightLeft` is vertical with right-to-left column order.
+
+With the default alignment, forward text starts at the left or top edge, and reverse text starts at the right or bottom edge. When the View reorders runs, an LTR run such as `123` keeps its reading order within RTL text. Automatic LTR direction also reorders embedded RTL runs. A fixed horizontal LTR direction keeps the existing forward rendering order. Wrapping and clipping work on grapheme clusters, including combining sequences, wide characters, and ZWJ emoji. <xref:Terminal.Gui.ViewBase.View.Text> retains the input order.
+
+The renderer handles directional runs and keeps digits in reading order within their surrounding context. This is a reduced bidirectional model. Paired-bracket resolution and glyph mirroring require additional processing. Arabic joining and glyph coverage depend on the terminal. For editable text, see [TextField](views.md#textfield) and [caret behavior](cursor.md#textfield-caret-position).
+
+On a reverse axis, a View places an LTR run such as `ABC` at the right or bottom edge with default alignment and preserves its letter order. Alignment controls placement of the formatted line. A standalone <xref:Terminal.Gui.Text.TextFormatter> retains its grapheme reversal behavior for the same direction.
+
+To display a vertical TextField, set an explicit vertical direction and give the field enough height for the visible graphemes. Set its width to at least two cells to display wide graphemes.
+
+To try automatic direction on either axis, open **TextField Directions** in UICatalog. Select a direction with **Auto direction** unchecked, then check it. The scenario keeps the selected axis and row or column order, and its direction selector shows the direction resolved from the text.
 
 ---
 

@@ -16,7 +16,7 @@ Cross-platform UI toolkit for building sophisticated terminal UI (TUI) applicati
 - **Keyboard First; Mouse First Too** - Optimized for TUI experiences where the user's hands never need to leave the keyboard; full mouse support too.
 - **Rich Built-in Widgets (Views)** - Text editors, buttons, checkboxes, trees, tables, markdown, linear ranges, menus, selectors, and more.
 - **Visualizations** - Charts, graphs, progress indicators, and color pickers with TrueColor support.
-- **Text Editors** - Full-featured text editing with clipboard, undo/redo, and Unicode support
+- **Text Editors** - Unicode editing with clipboard and undo/redo, plus bidirectional single-line editing in `TextField`
 - **Fully Configurable** - Themes, colors, key bindings, and settings are all customizable and persistable.
 - **File Management** - File and directory browsers with search and filtering, supporting Nerdfonts and coloring.
 - **Wizards and Multi-Step Processes** - Guided workflows with navigation and validation.

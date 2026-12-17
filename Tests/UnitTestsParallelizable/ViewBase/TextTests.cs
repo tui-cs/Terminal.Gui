@@ -1,4 +1,5 @@
-﻿using System.Runtime.CompilerServices;
+﻿using System.Globalization;
+using System.Runtime.CompilerServices;
 using System.Text;
 
 namespace ViewBaseTests;
@@ -189,5 +190,167 @@ public class TextTests ()
         view.Layout ();
         Assert.Equal (new (0, 0, 1, 5), view.Frame);
         Assert.Equal (new (0, 0, 1, 5), view.Viewport);
+    }
+
+    // Codex - GPT-6
+    [Theory]
+    [InlineData ("00000409", "en-US", false)]
+    [InlineData ("00010401", "ar-SA", true)]
+    [InlineData ("0000040d", "he-IL", true)]
+    public void TextDirectionHelper_ParsesWindowsKeyboardLayoutLanguage (string layoutName, string expectedCulture, bool expectedRtl)
+    {
+        CultureInfo culture = Assert.IsType<CultureInfo> (TextDirectionHelper.ParseWindowsKeyboardLayoutCulture (layoutName));
+
+        Assert.Equal (expectedCulture, culture.Name);
+        Assert.Equal (expectedRtl, culture.TextInfo.IsRightToLeft);
+    }
+
+    // Codex - GPT-6
+    [Theory]
+    [InlineData (null)]
+    [InlineData ("")]
+    [InlineData ("none")]
+    [InlineData ("0000ZZZZ")]
+    [InlineData ("100000409")]
+    [InlineData ("0000FFFF")]
+    public void TextDirectionHelper_RejectsUnavailableOrInvalidWindowsKeyboardLayout (string? layoutName)
+    {
+        Assert.Null (TextDirectionHelper.ParseWindowsKeyboardLayoutCulture (layoutName));
+    }
+
+    // Codex - GPT-6
+    [Theory]
+    [InlineData ("ar-SA", "en-US", true)]
+    [InlineData ("en-US", "ar-SA", false)]
+    public void TextDirectionHelper_InputCultureProviderTakesPrecedence (string inputCulture, string keyboardCulture, bool expectedRtl)
+    {
+        Func<CultureInfo?>? originalProvider = TextDirectionHelper.CurrentInputCultureProvider;
+        Func<CultureInfo?>? originalKeyboardProvider = TextDirectionHelper.KeyboardLayoutCultureProvider;
+
+        try
+        {
+            TextDirectionHelper.CurrentInputCultureProvider = () => CultureInfo.GetCultureInfo (inputCulture);
+            TextDirectionHelper.KeyboardLayoutCultureProvider = () => CultureInfo.GetCultureInfo (keyboardCulture);
+
+            Assert.Equal (expectedRtl ? TextDirection.RightLeft_TopBottom : TextDirection.LeftRight_TopBottom,
+                          TextDirectionHelper.GetDefaultTextDirection ());
+            Assert.Equal (expectedRtl, TextDirectionHelper.IsCurrentInputLocaleRightToLeft ());
+        }
+        finally
+        {
+            TextDirectionHelper.CurrentInputCultureProvider = originalProvider;
+            TextDirectionHelper.KeyboardLayoutCultureProvider = originalKeyboardProvider;
+        }
+    }
+
+    // Codex - GPT-6
+    [Theory]
+    [InlineData ("ar-SA", "en-US", "en-US", true, true)]
+    [InlineData ("en-US", "he-IL", "en-US", true, true)]
+    [InlineData ("en-US", "en-US", "ar-SA", true, false)]
+    [InlineData ("en-US", "he-IL", null, false, true)]
+    [InlineData ("ar-SA", "en-US", null, false, true)]
+    [InlineData ("en-US", "en-US", null, false, false)]
+    public void TextDirectionHelper_FallsBackToThreadCultures (
+        string culture,
+        string uiCulture,
+        string? keyboardCulture,
+        bool ignoreKeyboardLayout,
+        bool expectedRtl
+    )
+    {
+        CultureInfo originalCulture = CultureInfo.CurrentCulture;
+        CultureInfo originalUiCulture = CultureInfo.CurrentUICulture;
+        Func<CultureInfo?>? originalProvider = TextDirectionHelper.CurrentInputCultureProvider;
+        Func<CultureInfo?>? originalKeyboardProvider = TextDirectionHelper.KeyboardLayoutCultureProvider;
+        CultureInfo? layout = keyboardCulture is null ? null : CultureInfo.GetCultureInfo (keyboardCulture);
+        int keyboardReads = 0;
+
+        try
+        {
+            CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo (culture);
+            CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo (uiCulture);
+            TextDirectionHelper.CurrentInputCultureProvider = null;
+            TextDirectionHelper.KeyboardLayoutCultureProvider = () =>
+            {
+                keyboardReads++;
+
+                return layout;
+            };
+
+            Assert.Equal (expectedRtl ? TextDirection.RightLeft_TopBottom : TextDirection.LeftRight_TopBottom,
+                          TextDirectionHelper.GetDefaultTextDirection (ignoreKeyboardLayout));
+            Assert.Equal (ignoreKeyboardLayout ? 0 : 1, keyboardReads);
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = originalCulture;
+            CultureInfo.CurrentUICulture = originalUiCulture;
+            TextDirectionHelper.CurrentInputCultureProvider = originalProvider;
+            TextDirectionHelper.KeyboardLayoutCultureProvider = originalKeyboardProvider;
+        }
+    }
+
+    // Codex - GPT-6
+    [Theory]
+    [InlineData ("00010401", "en-US", TextDirection.RightLeft_TopBottom)]
+    [InlineData ("00000409", "ar-SA", TextDirection.LeftRight_TopBottom)]
+    [InlineData ("0000FFFF", "he-IL", TextDirection.RightLeft_TopBottom)]
+    public void View_DefaultTextDirection_IsDerivedFromKeyboardLayout (string layoutName, string threadCulture, TextDirection expected)
+    {
+        CultureInfo originalCulture = CultureInfo.CurrentCulture;
+        CultureInfo originalUiCulture = CultureInfo.CurrentUICulture;
+        Func<CultureInfo?>? originalCultureProvider = TextDirectionHelper.CurrentInputCultureProvider;
+        Func<CultureInfo?>? originalKeyboardLayoutProvider = TextDirectionHelper.KeyboardLayoutCultureProvider;
+
+        try
+        {
+            CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo (threadCulture);
+            CultureInfo.CurrentUICulture = CultureInfo.CurrentCulture;
+            TextDirectionHelper.CurrentInputCultureProvider = null;
+            TextDirectionHelper.KeyboardLayoutCultureProvider = () => TextDirectionHelper.ParseWindowsKeyboardLayoutCulture (layoutName);
+
+            using View view = new ();
+
+            Assert.Equal (expected, view.TextDirection);
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = originalCulture;
+            CultureInfo.CurrentUICulture = originalUiCulture;
+            TextDirectionHelper.CurrentInputCultureProvider = originalCultureProvider;
+            TextDirectionHelper.KeyboardLayoutCultureProvider = originalKeyboardLayoutProvider;
+        }
+    }
+
+    // Codex - GPT-6
+    [Theory]
+    [InlineData ("00010401", " 123 !😀", TextDirection.RightLeft_TopBottom)]
+    [InlineData ("00000409", " ١٢٣ !😀", TextDirection.LeftRight_TopBottom)]
+    [InlineData ("00010401", "?! 123 e\u0301 שלום", TextDirection.LeftRight_TopBottom)]
+    [InlineData ("00000409", "?! 123 שלום ABC", TextDirection.RightLeft_TopBottom)]
+    public void View_AutomaticDirection_UsesFirstStrongCharacterAndKeyboardFallback (string layout, string text, TextDirection expected)
+    {
+        Func<CultureInfo?>? originalProvider = TextDirectionHelper.KeyboardLayoutCultureProvider;
+        TextDirectionHelper.KeyboardLayoutCultureProvider = () => TextDirectionHelper.ParseWindowsKeyboardLayoutCulture (layout);
+
+        try
+        {
+            using View view = new ();
+            view.Text = text;
+            Assert.Equal (expected, view.TextDirection);
+            Assert.Equal (text, view.Text);
+
+            view.Text = string.Empty;
+            Assert.Equal (TextDirectionHelper.GetDefaultTextDirection (), view.TextDirection);
+
+            view.TextDirection = TextDirection.RightLeft_TopBottom;
+            view.Text = "English";
+            Assert.Equal (TextDirection.RightLeft_TopBottom, view.TextDirection);
+        }
+        finally
+        {
+            TextDirectionHelper.KeyboardLayoutCultureProvider = originalProvider;
+        }
     }
 }

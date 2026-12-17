@@ -241,10 +241,11 @@ See [Scheme Deep Dive](scheme.md) for more details.
 
 ## Text Formatting
 
+The View formatter preserves logical input order and arranges directional runs for display. It wraps and clips on grapheme boundaries, so a wide character or ZWJ emoji is drawn as a unit when it fits. [View text direction](View.md#text-direction)
+
 Terminal.Gui supports text formatting using <xref:Terminal.Gui.Text.TextFormatter>. <xref:Terminal.Gui.Text.TextFormatter> provides methods for formatting text using the following formatting options:
 
-* Horizontal Alignment - Left, Center, Right
-* Vertical Alignment - Top, Middle, Bottom
+* Horizontal and vertical alignment - Start, Center, End, Fill
 * Word Wrap - Enabled or Disabled
 * Formatting Hot Keys
 

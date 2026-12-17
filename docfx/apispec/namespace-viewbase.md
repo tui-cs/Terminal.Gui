@@ -24,6 +24,8 @@ Views are composed of nested layers:
 5. **Viewport** - Visible window into content area
 6. **Content Area** - Where content is drawn (can be larger than Viewport for scrolling)
 
+View text direction is automatic by default. To choose a fixed horizontal or vertical direction, set `View.TextDirection`. [View text direction](~/docs/View.md#text-direction)
+
 ## Example
 
 ```csharp
@@ -47,4 +49,4 @@ View view = new ()
 - [Arrangement Deep Dive](~/docs/arrangement.md)
 - [Navigation Deep Dive](~/docs/navigation.md)
 - [Scrolling Deep Dive](~/docs/scrolling.md)
-- [Events Deep Dive](~/docs/events.md) - Event handling patterns 
+- [Events Deep Dive](~/docs/events.md) - Event handling patterns

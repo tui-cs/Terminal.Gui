@@ -77,33 +77,13 @@ Point newScreenPos = ViewportToScreen (new Point (6, 0));
 Cursor = Cursor with { Position = newScreenPos };
 ```
 
-### <xref:Terminal.Gui.Views.TextField> Example
+### TextField caret position
 
-```csharp
-protected override void OnDrawContent (Rectangle viewport)
-{
-    // Calculate cursor position in content coordinates
-    int cursorCol = _cursorPosition - _scrollOffset;
-    
-    // Only set cursor if within viewport
-    if (cursorCol >= 0 && cursorCol < Viewport.Width && HasFocus)
-    {
-        Point screenPos = ViewportToScreen (new Point (cursorCol, 0));
-        Cursor = new Cursor 
-        { 
-            Position = screenPos, 
-            Style = CursorStyle.BlinkingBar 
-        };
-    }
-    else
-    {
-        // Cursor outside viewport or no focus - hide it
-        Cursor = new Cursor { Position = null };
-    }
-    
-    // ... drawing code ...
-}
-```
+To move the caret programmatically, set <xref:Terminal.Gui.Views.TextField.InsertionPoint> to a zero-based grapheme index in input order. Index 0 is before the first grapheme. The grapheme count is the insertion point after the last grapheme.
+
+<xref:Terminal.Gui.Views.TextField> maps that index to a screen cell using the viewport, scroll offset, grapheme widths, and visual run order. For vertical text it uses the rendered row. A combining sequence or ZWJ emoji is one insertion step even when it occupies multiple cells. Use <xref:Terminal.Gui.ViewBase.View.Cursor> to read the resulting screen position. [Directional keyboard navigation](keyboard.md#textfield-navigation-in-directional-text)
+
+In mixed text with automatic direction and an LTR base, arrow navigation places the caret on the right edge after an LTR grapheme and the left edge after an RTL grapheme. For vertical text, the corresponding edges are the bottom and top. Selection and copying use the stored grapheme order.
 
 ## Coordinate Systems
 
