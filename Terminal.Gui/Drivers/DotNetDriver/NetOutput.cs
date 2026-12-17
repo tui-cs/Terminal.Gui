@@ -249,19 +249,7 @@ public class NetOutput : OutputBase, IOutput
             Console.ResetColor ();
             Console.Clear ();
 
-            //Disable alternative screen buffer.
-            Write (EscSeqUtils.CSI_RestoreCursorAndRestoreAltBufferWithBackscroll);
-
-            //Set cursor key to cursor.
-            Write (EscSeqUtils.CSI_ShowCursor);
-
-            if (!SuspendHelper.Suspend ())
-            {
-                return;
-            }
-
-            //Enable alternative screen buffer.
-            Write (EscSeqUtils.CSI_SaveCursorAndActivateAltBufferNoBackscroll);
+            SuspendHelper.WithScreenSwitch (this, () => SuspendHelper.Suspend ());
         }
         catch (Exception ex)
         {
