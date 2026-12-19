@@ -616,7 +616,6 @@ public class Images : Scenario
     private void SetUseRasterGraphics (bool enabled)
     {
         _rasterImageView.UseRasterGraphics = enabled;
-        _rasterImageView.SetNeedsDraw ();
 
         UpdateRasterCapabilityMatrix (enabled);
     }

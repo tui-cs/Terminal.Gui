@@ -61,6 +61,8 @@
         <PackageReference Include="Microsoft.Extensions.Logging.Abstractions " />
         <PackageReference Include="Microsoft.Extensions.Options" />
         <PackageReference Include="System.IO.Abstractions" />
+        <!-- Override the version brought in by Microsoft.Extensions.Configuration.Json. -->
+        <PackageReference Include="System.Text.Json" />
         <PackageReference Include="TextMateSharp" />
         <PackageReference Include="TextMateSharp.Grammars" />
         <PackageReference Include="Wcwidth" />
