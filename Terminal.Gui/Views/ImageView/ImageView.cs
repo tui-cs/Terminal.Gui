@@ -115,9 +115,9 @@ public partial class ImageView : View, IDesignable
     ///     the first dimension is width and the second is height.
     /// </summary>
     /// <remarks>
-    ///     Setting this property marks the view as needing redraw. The image will be
-    ///     scaled to fit the current <see cref="View.Viewport"/> while maintaining
-    ///     aspect ratio using nearest-neighbor interpolation.
+    ///     Assigning the pixel buffer requests a redraw. To refresh pixels edited in place,
+    ///     assign the buffer again. When this view downsamples a raster image to fit the
+    ///     <see cref="View.Viewport"/>, it uses area sampling to preserve thin details.
     /// </remarks>
     public Color [,]? Image
     {

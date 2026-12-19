@@ -32,7 +32,9 @@ test('a default terminal renders mixed glyphs and graphics without scenario sett
         contentType: 'text/javascript',
         body: `
             import { createTerminalGui } from './terminal-gui.js';
-            window.client = createTerminalGui(document.querySelector('#counter'));
+            window.client = createTerminalGui(document.querySelector('#counter'), {
+                onClose() { window.sessionClosed = true; }
+            });
             client.connect();
         `
     }));
@@ -40,6 +42,44 @@ test('a default terminal renders mixed glyphs and graphics without scenario sett
     await page.routeWebSocket(/\/session\?/, ws => { socket = ws; });
     await page.goto('http://127.0.0.1:' + port);
     await page.waitForFunction(() => client.connected);
+
+    await t.test('wide and combining graphemes keep their cell widths across writes', async () => {
+        const samples = [
+            ['界', '', 2],
+            ['😀', '', 2],
+            ['👩‍', '💻', 2],
+            ['👨‍👩‍', '👧‍👦', 2],
+            ['e', '\u0301', 1],
+            ['🇵', '🇹', 2],
+            ['✈', '\uFE0F', 2],
+            ['👍', '🏽', 2],
+            ['น้', 'ำ', 1],
+            ['ນ້', 'ຳ', 1],
+            ['ｶ', 'ﾞ', 1],
+            ['☰', '', 2],
+            ['䷀', '', 2],
+            ['⿼', '', 2]
+        ];
+        for (const [first, second, width] of samples) {
+            const cells = await page.evaluate(async ([first, second]) => {
+                const terminal = client.terminal;
+                terminal.reset();
+                for (const chunk of [first, second + '|']) {
+                    await new Promise(resolve => terminal.write(chunk, resolve));
+                }
+                const buffer = terminal.buffer.active;
+                const line = buffer.getLine(0);
+                return {
+                    grapheme: line.getCell(0).getChars(),
+                    width: line.getCell(0).getWidth(),
+                    markerColumn: buffer.cursorX - 1
+                };
+            }, [first, second]);
+            assert.deepEqual(cells, { grapheme: first + second, width, markerColumn: width });
+        }
+    });
+
+    await page.evaluate(() => client.terminal.reset());
 
     await t.test('preserve both spacing marks and joined text across writes', async () => {
         socket.send(' ');
@@ -61,8 +101,34 @@ test('a default terminal renders mixed glyphs and graphics without scenario sett
         await overlay.waitFor();
         assert.deepEqual(await overlay.evaluate(canvas =>
             [...canvas.getContext('2d').getImageData(0, 0, 1, 1).data]), [255, 0, 0, 255]);
+        // Repaint text under the placement and wait for each write to reach xterm.
+        for (const text of ['aa', 'bb', 'cc']) {
+            socket.send('\x1b[H' + text);
+            await page.waitForFunction(text =>
+                client.terminal.buffer.active.getLine(0).translateToString().startsWith(text), text);
+            assert.deepEqual(await overlay.evaluate(canvas =>
+                [...canvas.getContext('2d').getImageData(0, 0, 1, 1).data]), [255, 0, 0, 255]);
+        }
         socket.send('\x1b_Ga=d,d=i,i=42\x1b\\');
         await overlay.waitFor({ state: 'detached' });
+    });
+
+    await t.test('preserve native Kitty pixel size and placement across text repaints', async () => {
+        const pixels = Buffer.alloc(13 * 7 * 4, Buffer.from([255, 0, 0, 255]));
+        socket.send('\x1b[3;4H\x1b_Ga=T,f=32,i=43,p=1,s=13,v=7,z=-1,C=1,q=2,m=0;'
+            + pixels.toString('base64') + '\x1b\\');
+        const native = page.locator('.kitty-native');
+        await native.waitFor();
+        socket.send('\x1b[3;4Hrepaint');
+        await page.waitForFunction(() => client.terminal.buffer.active.getLine(2).translateToString().includes('repaint'));
+        assert.deepEqual(await native.evaluate(canvas => [
+            canvas.clientWidth, canvas.clientHeight,
+            Math.round(parseFloat(canvas.style.left) * client.terminal.cols / 100),
+            Math.round(parseFloat(canvas.style.top) * client.terminal.rows / 100),
+            ...canvas.getContext('2d').getImageData(12, 6, 1, 1).data
+        ]), [13, 7, 3, 2, 255, 0, 0, 255]);
+        socket.send('\x1b_Ga=d,d=i,i=43\x1b\\');
+        await native.waitFor({ state: 'detached' });
     });
 
     await t.test('paint Sixel alongside an existing Kitty placement', async () => {
@@ -83,5 +149,20 @@ test('a default terminal renders mixed glyphs and graphics without scenario sett
         await page.waitForFunction(hasColors, false);
         socket.send('\x1b[4;1H\x1bP0;0;0q#1;2;100;0;0#1!12~\x1b\\');
         await page.waitForFunction(hasColors, true);
+    });
+
+    await t.test('disconnect clears painted cell backgrounds without an application exit sequence', async () => {
+        await page.evaluate(() => {
+            client.imageAddon.reset();
+            client.terminal.reset();
+        });
+        const screen = page.locator('.xterm-screen');
+        const blank = await screen.screenshot();
+        socket.send('\x1b[?1049h\x1b[4;4H\x1b[48;2;255;0;0m        \x1b[0m\x1b[H');
+        await page.waitForFunction(() => client.terminal.buffer.active.getLine(3).getCell(3).getBgColor() === 0xff0000);
+        assert(!(await screen.screenshot()).equals(blank), 'Expected a visible red background');
+        await page.evaluate(() => client.disconnect());
+        await page.waitForFunction(() => window.sessionClosed);
+        assert((await screen.screenshot()).equals(blank), 'Disconnect left a visible background');
     });
 });

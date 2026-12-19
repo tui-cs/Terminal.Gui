@@ -110,7 +110,7 @@ Raster image commands participate in normal composition:
 3. The raster command is emitted before dirty text cells, so later-drawn SubViews, dialogs, borders, and overlays can paint over the image.
 4. Replacing or removing the image invalidates the cells the previous raster occupied, so stale terminal graphics are cleared by the next refresh.
 
-To render an image, assign the pixel buffer and mark the view for drawing:
+To render an image, assign the pixel buffer to `ImageView.Image`. The assignment requests a redraw. To refresh pixels edited in place, assign the buffer again.
 
 ```cs
 Color [,] pixels = new Color [1, 1];
@@ -124,6 +124,10 @@ ImageView imageView = new ()
 
 imageView.Image = pixels;
 ```
+
+To switch to cell rendering at runtime, set `imageView.UseRasterGraphics = false`. Set it back to `true` to use an available raster protocol. Changing the value clears the cached render and requests a redraw automatically. You can omit a separate `SetNeedsDraw()` call.
+
+For Kitty, `ImageView` normally uploads the source once and lets the terminal place the visible crop. If the fitted image spans partial cells and the cell size is known, `ImageView` scales the image to exact pixel dimensions to avoid stretching it to whole cells. When downscaling raster images itself, `ImageView` uses area sampling to preserve thin edges.
 
 To customize Sixel encoding, assign `ImageView.SixelEncoder` before setting `Image`. Kitty output is encoded by the driver/output layer and does not use `SixelEncoder`.
 

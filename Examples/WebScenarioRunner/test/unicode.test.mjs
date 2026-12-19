@@ -32,41 +32,6 @@ test('browser terminal preserves grapheme widths and scenario layout', { timeout
         await page.getByText('Ready', { exact: true }).waitFor();
         const defaultUnicodeVersion = await page.evaluate(() => terminal.unicode.activeVersion);
 
-        await t.test('wide and combining graphemes keep their cell widths across writes', async () => {
-            const samples = [
-                ['界', '', 2],
-                ['😀', '', 2],
-                ['👩‍', '💻', 2],
-                ['👨‍👩‍', '👧‍👦', 2],
-                ['e', '\u0301', 1],
-                ['🇵', '🇹', 2],
-                ['✈', '\uFE0F', 2],
-                ['👍', '🏽', 2],
-                ['น้', 'ำ', 1],
-                ['ນ້', 'ຳ', 1],
-                ['ｶ', 'ﾞ', 1],
-                ['☰', '', 2],
-                ['䷀', '', 2],
-                ['⿼', '', 2]
-            ];
-            for (const [first, second, width] of samples) {
-                const cells = await page.evaluate(async ([first, second]) => {
-                    terminal.reset();
-                    for (const chunk of [first, second + '|']) {
-                        await new Promise(resolve => terminal.write(chunk, resolve));
-                    }
-                    const buffer = terminal.buffer.active;
-                    const line = buffer.getLine(0);
-                    return {
-                        grapheme: line.getCell(0).getChars(),
-                        width: line.getCell(0).getWidth(),
-                        markerColumn: buffer.cursorX - 1
-                    };
-                }, [first, second]);
-                assert.deepEqual(cells, { grapheme: first + second, width, markerColumn: width });
-            }
-        });
-
         await t.test('Markdown Tables keeps Unicode cells and aligned borders through the PTY', async () => {
             await page.locator('#scenario-picker summary').click();
             await page.locator('#scenario').selectOption('Markdown Tables');
@@ -157,23 +122,14 @@ test('browser terminal preserves grapheme widths and scenario layout', { timeout
             }
 
             await selectRange('Arabic');
-            await page.keyboard.press('ArrowDown');
+            // Selecting a range can place its first code point at the bottom of the viewport.
+            await page.waitForFunction(() => {
+                const buffer = terminal.buffer.active;
+                return buffer.getLine(buffer.viewportY).translateToString().includes('U+00600');
+            });
+            await jumpTo(0x0630);
             await checkRow('U+00063_', ['ذ', 'ر', 'ز', 'س'], 1);
-            if (process.platform === 'win32') {
-                for (let i = 0; i < 30; i++) {
-                    await page.keyboard.press('ArrowDown');
-                    const visible = await page.evaluate(() => {
-                        const buffer = terminal.buffer.active;
-                        return Array.from({ length: terminal.rows }, (_, y) => buffer.getLine(buffer.viewportY + y))
-                            .some(line => line?.translateToString().startsWith('U+00263_'));
-                    });
-                    if (visible) break;
-                    await page.waitForTimeout(120);
-                }
-            } else {
-                // Avoid sending another key while the Unix PTY is still repainting the range table.
-                await jumpTo(0x2630);
-            }
+            await jumpTo(0x2630);
             await checkRow('U+00263_', ['☰', '☱', '☲', '☳', '☴', '☵', '☶', '☷'], 2);
         });
 
@@ -317,6 +273,8 @@ test('browser terminal preserves grapheme widths and scenario layout', { timeout
 
         await t.test('leaving Character Map clears markers and keeps the same Unicode provider', async () => {
             await page.getByRole('button', { name: 'Stop', exact: true }).click();
+            await page.waitForFunction(() => !document.querySelector('#run').disabled);
+            assert.equal(await page.locator('.object-replacement').count(), 0);
             await page.locator('#scenario-picker summary').click();
             await page.locator('#scenario').selectOption('Markdown Tables');
             await page.getByRole('button', { name: 'Run', exact: true }).click();

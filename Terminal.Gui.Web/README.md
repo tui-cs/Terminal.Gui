@@ -49,7 +49,7 @@ client.connect();
 Each mount owns its xterm instance, resize observer and connection. The component forwards keyboard and mouse input, resizes the PTY and acknowledges output after xterm processes it. It uses WebGL where available and falls back to the DOM renderer.
 
 - To style the terminal, pass xterm options such as `fontFamily`, `fontSize` and `theme`. The `endpoint` defaults to `/session`.
-- To stop a session, call `client.disconnect()`. Wait for `onClose` before calling `connect()` again. Each connection starts a fresh process.
+- To stop a session, call `client.disconnect()`. The client clears text, scrollback and graphics before calling `onClose`. Wait for that callback before calling `connect()` again. Each connection starts a fresh process.
 - To remove the terminal from a page, call `client.dispose()`. This closes the session and releases rendering resources.
 - To inspect the terminal, use `client.connected`, `client.terminal` and `client.imageAddon`.
 
@@ -57,11 +57,13 @@ Each mount owns its xterm instance, resize observer and connection. The componen
 
 Every application uses the same renderer with `client.connect()`. The component handles grapheme widths, space-separated glyphs, U+FFFC markers, Kitty overlays and Sixel images automatically. It scales Linear B glyphs when a supported local font is available. The host and app still need to support the selected graphics protocol.
 
+To display images, use the standard Terminal.Gui `ImageView` API and keep the same `client.connect()` call. The renderer supports both Kitty paths that Terminal.Gui emits. It can reuse an uploaded image for multiple cropped placements (`a=t` followed by `a=p`), or display an image in a single command (`a=T`). Without explicit cell dimensions, the latter preserves the image's native pixel size. The **Exact Kitty sizing** checkbox in the Images scenario lets you compare these paths. Web apps need no corresponding setting.
+
 To select a named application, use `client.connect({ params: { app: 'counter' } })`. The selection controls which process starts. It has no effect on rendering.
 
 To upgrade an existing integration, remove calls to `client.prepareLinearBFonts()` and drop the `isolatedCells`, `overlays` and `persistent` options from `connect()`. Keep any `params` used to select the application. The renderer now distinguishes standalone marks after spaces from marks joined to a base character, even across separate writes.
 
-The compatibility code depends on the pinned xterm Unicode and image add-ons. To verify an update, run the package tests below and the Unicode and raster tests in WebScenarioRunner.
+The compatibility code depends on the pinned xterm Unicode and image add-ons. To diagnose a rendering issue, check the terminal output first, then reproduce it with the shared renderer in [the package tests](test/renderer.test.mjs). To verify a fix, run the package tests below and the [WebScenarioRunner browser tests](../Examples/WebScenarioRunner/README.md#run-the-browser-tests).
 
 ## Configure the local host
 
@@ -99,6 +101,6 @@ cd ../../Terminal.Gui.Web
 npm test
 ```
 
-The package test installs the archive in a temporary npm project with nested dependencies. It runs the counter session test against the built .NET app, then exercises the default renderer with a simulated WebSocket. The renderer tests check glyph boundaries, Kitty overlay deletion and the pixels of a Sixel image alongside a Kitty placement.
+The package test installs the archive in a temporary npm project with nested dependencies. It runs the counter session test against the built .NET app, then exercises the default renderer with a simulated WebSocket. The renderer tests check glyph boundaries, native and cell-sized Kitty images across text repaints and deletion, and the pixels of a Sixel image alongside a Kitty placement.
 
 The test host uses port 5181 by default. To run these tests alongside WebCustomApp's own tests, set `TEST_PORT` to a different free port.

@@ -96,8 +96,12 @@ export function createTerminalGui(host, { endpoint = '/session', onOpen, onClose
         // cell storage would replace underlying tiles even under transparent pixels.
         const displayImage = handler._displayImage.bind(handler);
         handler._displayImage = async (image, command) => {
+            // With neither c nor r the sender has already scaled to exact pixels.
+            // Rounding up to whole cells would stretch partial-cell edges.
+            const nativeSize = !command.columns && !command.rows;
             if (command.action !== 'T' || command.format !== 32
-                || command.cursorMovement !== 1 || command.zIndex !== -1 || !command.columns || !command.rows) {
+                || command.cursorMovement !== 1 || command.zIndex !== -1
+                || (!nativeSize && (!command.columns || !command.rows))) {
                 return displayImage(image, command);
             }
 
@@ -111,16 +115,16 @@ export function createTerminalGui(host, { endpoint = '/session', onOpen, onClose
                 let canvas = overlayCanvases.get(key);
                 if (!canvas) {
                     canvas = document.createElement('canvas');
-                    canvas.className = 'kitty-overlay';
                     canvas.setAttribute('aria-hidden', 'true');
                     Object.assign(canvas.style, { position: 'absolute', pointerEvents: 'none', zIndex: '4' });
                     screen.append(canvas);
                     overlayCanvases.set(key, canvas);
                 }
+                canvas.className = nativeSize ? 'kitty-native' : 'kitty-overlay';
                 canvas.style.left = cursorX / terminal.cols * 100 + '%';
                 canvas.style.top = cursorY / terminal.rows * 100 + '%';
-                canvas.style.width = command.columns / terminal.cols * 100 + '%';
-                canvas.style.height = command.rows / terminal.rows * 100 + '%';
+                canvas.style.width = nativeSize ? 'auto' : command.columns / terminal.cols * 100 + '%';
+                canvas.style.height = nativeSize ? 'auto' : command.rows / terminal.rows * 100 + '%';
                 canvas.width = bitmap.width;
                 canvas.height = bitmap.height;
                 canvas.getContext('2d').drawImage(bitmap, 0, 0);
@@ -298,11 +302,27 @@ export function createTerminalGui(host, { endpoint = '/session', onOpen, onClose
         if (!disposed) terminal.options.fontFamily = '"' + linearBFontFamily + '", ' + systemFonts;
     }).catch(() => { /* Keep system fonts when no supported local face exists. */ });
 
-    function connect({ params } = {}) {
-        if (disposed || session) throw new Error('Terminal is disposed or already connected');
+    function resetDisplay() {
         kittyPlacements.clear();
         clearOverlays();
+        for (const elements of markers.values()) {
+            for (const element of elements) element.remove();
+        }
+        markers.clear();
+        imageAddon.reset();
         terminal.reset();
+        // The pinned WebGL add-on clears its cell model on reset, but only
+        // rebuilds background rectangles when a cell changes. An empty buffer
+        // already matches the cleared model, leaving the old colors on screen.
+        const renderer = webgl._renderer;
+        if (renderer?._model) {
+            renderer._rectangleRenderer?.value?.updateBackgrounds?.(renderer._model);
+        }
+    }
+
+    function connect({ params } = {}) {
+        if (disposed || session) throw new Error('Terminal is disposed or already connected');
+        resetDisplay();
         fit.fit();
         const url = new URL(endpoint, location.href);
         url.protocol = url.protocol === 'https:' || url.protocol === 'wss:' ? 'wss:' : 'ws:';
@@ -327,10 +347,15 @@ export function createTerminalGui(host, { endpoint = '/session', onOpen, onClose
             });
         });
         socket.addEventListener('close', event => {
-            session = undefined;
             if (disposed) return;
-            clearOverlays();
-            onClose?.(event);
+            // Drain queued PTY writes before clearing, so late output cannot
+            // repaint the stopped session or leak into the next connection.
+            terminal.write('', () => {
+                if (disposed) return;
+                resetDisplay();
+                session = undefined;
+                onClose?.(event);
+            });
         });
     }
 

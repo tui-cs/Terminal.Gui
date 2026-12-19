@@ -67,6 +67,14 @@ test('embedded counters resize, isolate sessions and restart with fresh state', 
     await waitForCount(first, 1);
     await assertFits(first);
     await first.getByRole('button', { name: 'Disconnect' }).click();
+    await first.getByRole('button', { name: 'New session' }).waitFor();
+    assert(await first.evaluate(async () => {
+        const { terminal } = (await import('/app.js')).counter;
+        const buffer = terminal.buffer.active;
+        return buffer.type === 'normal' && buffer.length === terminal.rows
+            && Array.from({ length: terminal.rows }, (_, y) => buffer.getLine(y).translateToString(true))
+                .every(line => line === '');
+    }), 'Disconnect should clear the counter before a new session starts');
     await first.getByRole('button', { name: 'New session' }).click();
     await waitForCount(first, 0);
     await second.keyboard.press('Space');

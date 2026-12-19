@@ -15,42 +15,54 @@ const options = {
     timeout: 75000
 };
 
-test('Images renders Kitty graphics through the host PTY', options, () => testRaster('Kitty'));
+for (const action of ['Stop', 'Escape']) {
+    test(action + ' clears the initial Images screen including cell backgrounds', options, () =>
+        runScenario('Images', async page => {
+            await page.waitForFunction(() => {
+                const buffer = terminal.buffer.active;
+                // The card is rendered asynchronously after its border appears.
+                for (let y = 0; y < terminal.rows - 1; y++) {
+                    const title = buffer.getLine(buffer.viewportY + y)?.translateToString() ?? '';
+                    const x = title.indexOf('Cell ImageView');
+                    if (x < 0) continue;
+                    const row = buffer.getLine(buffer.viewportY + y + 1);
+                    const colors = new Set(Array.from({ length: 24 }, (_, i) => row.getCell(x + i).getBgColor()));
+                    return colors.size >= 4;
+                }
+                return false;
+            });
+        }, action));
+}
+
+test('Images renders native-size Kitty graphics through the host PTY', options, () => testRaster('Kitty', true));
+test('Images renders Kitty source crops through the host PTY', options, () => testRaster('Kitty', false));
 test('Images renders Sixel through the host PTY', options, () => testRaster('Sixel'));
 
-async function testRaster(protocol) {
-    const server = externalUrl ? undefined : spawn(process.execPath, [fileURLToPath(new URL('../server.mjs', import.meta.url))], {
-        env: { ...process.env, PORT: port },
-        stdio: ['ignore', 'pipe', 'inherit'],
-        windowsHide: true
-    });
-    const serverClosed = server && once(server, 'close');
-    const executablePath = process.env.BROWSER_EXECUTABLE;
-    const channel = !executablePath && process.platform === 'win32' && !existsSync(chromium.executablePath())
-        ? 'msedge'
-        : undefined;
-    let browser;
-    try {
-        if (server) {
-            await Promise.race([
-                once(server.stdout, 'data'),
-                serverClosed.then(([code]) => { throw new Error('Test host exited with code ' + code); })
-            ]);
-        }
-        browser = await chromium.launch({ executablePath, channel });
-        const page = await browser.newPage({ viewport: { width: 1450, height: 950 } });
-        page.setDefaultTimeout(10000);
-        let output = '';
-        page.on('websocket', socket => socket.on('framereceived', ({ payload }) => {
-            output += payload;
-        }));
-        await page.goto(url);
-        await page.locator('#scenario-picker summary').click();
-        await page.locator('#scenario option[value="Images"]').click();
-        await page.locator('#scenario-selection').getByText('Images', { exact: true }).waitFor();
-        await page.getByRole('button', { name: 'Run', exact: true }).click();
-        await page.getByText('Running Images', { exact: true }).waitFor();
+test('Mandelbrot renders the Kitty fire progress bar through the host PTY', options, () =>
+    runScenario('Mandelbrot', checkProgress));
 
+async function checkProgress(page) {
+    await page.waitForFunction(() => {
+        const buffer = terminal.buffer.active;
+        let progressRow = -1;
+        let kittyActive = false;
+        for (let y = 0; y < terminal.rows; y++) {
+            const line = buffer.getLine(buffer.viewportY + y)?.translateToString() ?? '';
+            if (line.includes('Fire progress:')) progressRow = y;
+            if (/Kitty\s+yes\s+.*active/.test(line)) kittyActive = true;
+        }
+        if (!kittyActive || progressRow < 0) return false;
+        return Array.from(document.querySelectorAll('.kitty-overlay')).some(canvas => {
+            const row = parseFloat(canvas.style.top) * terminal.rows / 100;
+            if (Math.abs(row - progressRow) > 1) return false;
+            const { data } = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height);
+            return data.some((value, i) => i % 4 === 3 && value > 0);
+        });
+    }, undefined, { timeout: 25000 });
+}
+
+function testRaster(protocol, nativeSize = false) {
+    return runScenario('Images', async (page, getOutput) => {
         const protocolButton = await page.waitForFunction(protocol => {
             const buffer = terminal.buffer.active;
             const lines = Array.from({ length: terminal.rows }, (_, y) =>
@@ -64,6 +76,19 @@ async function testRaster(protocol) {
         const screen = await page.locator('.xterm-screen').boundingBox();
         await page.mouse.click(screen.x + (button.x + 0.5) * screen.width / button.cols,
             screen.y + (button.y + 0.5) * screen.height / button.rows);
+
+        if (protocol === 'Kitty' && !nativeSize) {
+            const checkbox = await page.waitForFunction(() => {
+                const buffer = terminal.buffer.active;
+                for (let y = 0; y < terminal.rows; y++) {
+                    const x = buffer.getLine(buffer.viewportY + y)?.translateToString().indexOf('Exact Kitty sizing') ?? -1;
+                    if (x >= 0) return { x, y };
+                }
+            });
+            const { x, y } = await checkbox.jsonValue();
+            await page.mouse.click(screen.x + (x + 0.5) * screen.width / button.cols,
+                screen.y + (y + 0.5) * screen.height / button.rows);
+        }
 
         const tab = await page.waitForFunction(() => {
             const buffer = terminal.buffer.active;
@@ -84,36 +109,28 @@ async function testRaster(protocol) {
             }
             return false;
         }, protocol);
-        const raster = await page.waitForFunction(() => {
-            const buffer = terminal.buffer.active;
-            for (let y = buffer.viewportY; y < buffer.viewportY + terminal.rows; y++) {
-                for (let x = 0; x < terminal.cols; x++) {
-                    const image = imageAddon?.getImageAtBufferCell(x, y);
-                    if (!image) continue;
-                    const { data } = image.getContext('2d').getImageData(0, 0, image.width, image.height);
-                    return data.some((value, index) => index % 4 === 3 && value > 0) &&
-                        { width: image.width, height: image.height };
+        // The tab transition can briefly clip the card into several slices.
+        // Wait for the complete 512 x 320 card before tracking a screen pixel.
+        const selector = nativeSize ? 'canvas.kitty-native' : 'canvas.xterm-image-layer-top';
+        const raster = await page.waitForFunction(({ selector, nativeSize }) => {
+            for (const canvas of document.querySelectorAll(selector)) {
+                if (canvas.width < 2 || canvas.height < 2) continue;
+                if (nativeSize && Math.abs(canvas.width - canvas.height * 512 / 320) > 2) continue;
+                const { data } = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height);
+                for (let i = 0; i < data.length; i += 4) {
+                    if (data[i] > 170 && data[i + 1] < 100 && data[i + 2] < 100 && data[i + 3]) return canvas;
                 }
             }
-            return false;
-        });
-        if (protocol === 'Kitty') {
-            assert.match(output, /\x1b_Ga=t,/);
-            assert.match(output, /\x1b_Ga=p,/);
+        }, { selector, nativeSize });
+        if (nativeSize) {
+            assert.match(getOutput(), /\x1b_Ga=T,[^;]*s=\d+,v=\d+,z=-1,C=1/);
+            assert(await raster.evaluate(canvas => canvas.width === canvas.clientWidth && canvas.height === canvas.clientHeight));
+        } else if (protocol === 'Kitty') {
+            assert.match(getOutput(), /\x1b_Ga=t,/);
+            assert.match(getOutput(), /\x1b_Ga=p,/);
         } else {
-            assert.match(output, /\x1bP[0-9;]*q/);
+            assert.match(getOutput(), /\x1bP[0-9;]*q/);
         }
-        const image = await raster.jsonValue();
-        const { width, height } = image;
-        assert(width > 1 && height > 1);
-        const selector = 'canvas.xterm-image-layer-top';
-        await page.locator(selector).waitFor({ state: 'visible' });
-        await page.waitForFunction(selector => {
-            const canvas = document.querySelector(selector);
-            if (!canvas) return false;
-            const { data } = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height);
-            return data.some((value, index) => index % 4 === 3 && value > 0);
-        }, selector);
         // Check the composited browser output as well as the image layer. Kitty
         // placements can be below the text canvas, where an opaque background hides them.
         const getVisibleColors = async () => {
@@ -151,8 +168,7 @@ async function testRaster(protocol) {
             // Codex - GPT-6
             // A screenshot after the animation advances misses blank frames between placements.
             // Track a pixel inside the red bar on every browser frame, starting before the click.
-            const monitor = await page.evaluateHandle(selector => {
-                const canvas = document.querySelector(selector);
+            const monitor = await raster.evaluateHandle((canvas, selector) => {
                 const { data } = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height);
                 const red = [];
                 for (let i = 0; i < data.length; i += 4) {
@@ -160,14 +176,23 @@ async function testRaster(protocol) {
                 }
                 if (!red.length) throw new Error('Missing red bar before starting fire');
                 const pixel = red[Math.floor(red.length / 2)];
-                const x = pixel % canvas.width;
-                const y = Math.floor(pixel / canvas.width);
+                // A repaint may replace or re-slice a native placement. Follow the
+                // same screen pixel even if it belongs to a different canvas.
+                const bounds = canvas.getBoundingClientRect();
+                const x = bounds.left + (pixel % canvas.width + 0.5) * bounds.width / canvas.width;
+                const y = bounds.top + (Math.floor(pixel / canvas.width) + 0.5) * bounds.height / canvas.height;
                 const result = { frames: 0, missing: 0 };
                 function sample() {
-                    const layer = document.querySelector(selector);
-                    const rgba = layer?.getContext('2d').getImageData(x, y, 1, 1).data;
+                    const visible = Array.from(document.querySelectorAll(selector)).some(layer => {
+                        const rect = layer.getBoundingClientRect();
+                        if (x < rect.left || x >= rect.right || y < rect.top || y >= rect.bottom) return false;
+                        const col = Math.floor((x - rect.left) * layer.width / rect.width);
+                        const row = Math.floor((y - rect.top) * layer.height / rect.height);
+                        const [r, g, b, a] = layer.getContext('2d').getImageData(col, row, 1, 1).data;
+                        return r > 170 && g < 100 && b < 100 && a > 0;
+                    });
                     result.frames++;
-                    if (!rgba || !rgba[3]) result.missing++;
+                    if (!visible) result.missing++;
                     result.request = requestAnimationFrame(sample);
                 }
                 sample();
@@ -202,31 +227,71 @@ async function testRaster(protocol) {
             assert(fireColors.every(count => count >= 20),
                 'Expected the test card to stay visible during Kitty fire, got ' + fireColors.join(', '));
         }
-        await page.getByRole('button', { name: 'Stop', exact: true }).click();
-        if (protocol === 'Kitty') {
-            await page.locator('#scenario-picker summary').click();
-            await page.locator('#scenario option[value="Mandelbrot"]').click();
-            await page.getByRole('button', { name: 'Run', exact: true }).click();
-            await page.getByText('Running Mandelbrot', { exact: true }).waitFor();
-            await page.waitForFunction(() => {
-                const buffer = terminal.buffer.active;
-                let progressRow = -1;
-                let kittyActive = false;
-                for (let y = 0; y < terminal.rows; y++) {
-                    const line = buffer.getLine(buffer.viewportY + y)?.translateToString() ?? '';
-                    if (line.includes('Fire progress:')) progressRow = y;
-                    if (/Kitty\s+yes\s+.*active/.test(line)) kittyActive = true;
-                }
-                if (!kittyActive || progressRow < 0) return false;
-                return Array.from(document.querySelectorAll('.kitty-overlay')).some(canvas => {
-                    const row = parseFloat(canvas.style.top) * terminal.rows / 100;
-                    if (Math.abs(row - progressRow) > 1) return false;
-                    const { data } = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height);
-                    return data.some((value, i) => i % 4 === 3 && value > 0);
-                });
-            }, undefined, { timeout: 25000 });
+    });
+}
+
+async function runScenario(scenario, check, action = 'Stop') {
+    const server = externalUrl ? undefined : spawn(process.execPath, [fileURLToPath(new URL('../server.mjs', import.meta.url))], {
+        env: { ...process.env, PORT: port },
+        stdio: ['ignore', 'pipe', 'inherit'],
+        windowsHide: true
+    });
+    const serverClosed = server && once(server, 'close');
+    const executablePath = process.env.BROWSER_EXECUTABLE;
+    const channel = !executablePath && process.platform === 'win32' && !existsSync(chromium.executablePath())
+        ? 'msedge'
+        : undefined;
+    let browser;
+    try {
+        if (server) {
+            await Promise.race([
+                once(server.stdout, 'data'),
+                serverClosed.then(([code]) => { throw new Error('Test host exited with code ' + code); })
+            ]);
+        }
+        browser = await chromium.launch({ executablePath, channel });
+        const page = await browser.newPage({ viewport: { width: 1450, height: 950 } });
+        page.setDefaultTimeout(10000);
+        let output = '';
+        page.on('websocket', socket => socket.on('framereceived', ({ payload }) => {
+            output += payload;
+        }));
+        await page.goto(url);
+        await page.getByText('Ready', { exact: true }).waitFor();
+        // Compare the composited screen, including WebGL backgrounds. Ignore
+        // the first row because the idle cursor can change with keyboard focus.
+        const bounds = await page.locator('.xterm-screen').boundingBox();
+        const rowHeight = Math.ceil(bounds.height / await page.evaluate(() => terminal.rows));
+        const capture = () => page.screenshot({
+            clip: { ...bounds, y: bounds.y + rowHeight, height: bounds.height - rowHeight }
+        });
+        const blank = await capture();
+        await page.locator('#scenario-picker summary').click();
+        await page.locator('#scenario').selectOption(scenario);
+        await page.locator('#scenario-selection').getByText(scenario, { exact: true }).waitFor();
+        await page.getByRole('button', { name: 'Run', exact: true }).click();
+        await page.getByText('Running ' + scenario, { exact: true }).waitFor();
+
+        await check(page, () => output);
+        assert(!(await capture()).equals(blank), 'The scenario must paint visible output before closing');
+        if (action === 'Escape') {
+            await page.keyboard.press('Escape');
+        } else {
             await page.getByRole('button', { name: 'Stop', exact: true }).click();
         }
+        await page.waitForFunction(() => !document.querySelector('#run').disabled);
+        assert(await page.evaluate(() => {
+            const buffer = terminal.buffer.active;
+            return buffer.type === 'normal' && buffer.length === terminal.rows
+                && Array.from({ length: terminal.rows }, (_, y) => buffer.getLine(y).translateToString(true))
+                    .every(line => line === '')
+                && !document.querySelector('.kitty-overlay, .kitty-native, .object-replacement')
+                && Array.from(document.querySelectorAll('canvas.xterm-image-layer-top, canvas.xterm-image-layer-bottom'))
+                    .every(canvas => !canvas.width || !canvas.height ||
+                        !canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data
+                            .some((value, index) => index % 4 === 3 && value));
+        }), action + ' should clear the terminal before another scenario starts');
+        assert((await capture()).equals(blank), action + ' left pixels on the terminal screen');
     } finally {
         try {
             await browser?.close();

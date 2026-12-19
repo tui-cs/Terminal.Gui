@@ -43,6 +43,13 @@ The host forwards browser resize events to the PTY. On Windows, shrinking the br
 
 Set `PORT` to change the loopback port. Set `SCENARIO_RUNNER_DLL` to an absolute DLL path to use a different build. The host binds to IPv4 loopback and accepts WebSocket requests from the picker origin.
 
+Windows and WSL can share localhost. If one host already occupies port 5178, start the other on a different port. From PowerShell in `Examples/WebScenarioRunner`, run the following and open [the Windows picker](http://127.0.0.1:5182).
+
+```powershell
+$env:PORT = '5182'
+npm.cmd start
+```
+
 To shut down the web host, press Ctrl+C in the terminal running it. If the host remains open, run `npm stop` from a second terminal in this directory. Use the same `PORT` in both terminals if you changed it. Wait for the host to stop before running `npm ci`, since Windows locks the ConPTY module while Node has it loaded.
 
 If npm blocks the `node-pty` install scripts on a platform that needs to build the native module, approve that package's scripts using `npm install-scripts approve node-pty` and follow the [node-pty build prerequisites](https://github.com/microsoft/node-pty#dependencies).
@@ -64,7 +71,9 @@ The Unicode tests use loopback port 5179. Set `TEST_PORT` to use another port.
 
 Run **Images** and select **Raster graphics**. The host enables Kitty and Sixel rendering on native Windows with node-pty’s bundled ConPTY, and on Linux and macOS with a Unix PTY. Use the **Raster protocol** selector to switch between them. The browser applies a compatibility fix for the pinned xterm.js add-on so Terminal.Gui can clear Kitty placements and reuse uploaded images.
 
-To check for Kitty flicker, select **Kitty** under **Raster protocol** and click **Start Fire**. The color bars should stay visible as the fire animates. The Kitty regression samples the image layer on each browser animation frame to catch brief gaps between image placements.
+To compare Kitty rendering paths, select **Kitty** under **Raster protocol**. Leave **Exact Kitty sizing** checked and click **Start Fire**. Repeat with the checkbox cleared. The color bars should stay visible during both runs. With exact sizing enabled, a fitted image that spans partial cells uses native pixel dimensions. To exercise that path manually, resize the terminal if the image fits whole cells.
+
+The tests check the capability matrix, Kitty or Sixel commands on the WebSocket, and visible color bars in browser screenshots. Both Kitty tests track a red pixel on every animation frame to catch brief gaps. A separate Mandelbrot test checks that the Kitty progress bar renders on the fire progress row.
 
 The Kitty and Sixel regressions run as part of `npm test` on all three platforms. To run just the raster tests after building ScenarioRunner and setting up Chromium or Edge, use `node --test test/raster.test.mjs`. The test host listens on port 5180 by default. Set `RASTER_TEST_PORT` to change it.
 
@@ -100,8 +109,6 @@ To run the raster regressions from Windows against the running WSL host, use thi
 $env:RASTER_TEST_URL = 'http://127.0.0.1:5178'
 node --test test/raster.test.mjs
 ```
-
-The tests check the capability matrix, Kitty or Sixel bytes on the WebSocket, and the visible color bars in the browser. The Kitty regression also checks that the fire animates while the raster image remains visible and that the fire progress bar renders.
 
 ### Check whether the host is running
 
