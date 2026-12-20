@@ -46,11 +46,13 @@ internal abstract class AnsiResponseParserBase (IHeld heldContent, ITimeProvider
     ///     ESC normally starts a new sequence in the parser.
     /// </summary>
     private bool _inOscSequence;
+    private bool _inKittyGraphicsReply;
+    internal event Action<string>? KittyGraphicsReply;
 
     /// <summary>
     ///     Tracks whether we've seen ESC within an OSC sequence, indicating a potential ST (ESC \) terminator.
     /// </summary>
-    private bool _oscExpectingBackslash;
+    private bool _expectingStringTerminator;
 
     protected object _lockExpectedResponses = new ();
     protected object _lockState = new ();
@@ -110,7 +112,8 @@ internal abstract class AnsiResponseParserBase (IHeld heldContent, ITimeProvider
         {
             State = AnsiResponseParserState.Normal;
             _inOscSequence = false;
-            _oscExpectingBackslash = false;
+            _inKittyGraphicsReply = false;
+            _expectingStringTerminator = false;
             _pasteBuffer.Clear ();
             _pasteEndMatchLength = 0;
             _heldContent.ClearHeld ();
@@ -238,18 +241,29 @@ internal abstract class AnsiResponseParserBase (IHeld heldContent, ITimeProvider
                         break;
                     }
 
-                    if (_inOscSequence)
+                    if (currentChar == 'G' && _heldContent.Length == 2 && _heldContent.HeldToString () == "\x1b_")
                     {
-                        if (_oscExpectingBackslash)
+                        _inKittyGraphicsReply = true;
+                    }
+
+                    if (_inOscSequence || _inKittyGraphicsReply)
+                    {
+                        if (_expectingStringTerminator)
                         {
                             // We previously saw ESC inside an OSC sequence
                             if (currentChar == '\\')
                             {
                                 // ST complete (ESC \) — add backslash and try to match
                                 _heldContent.AddToHeld (currentObj);
-                                _oscExpectingBackslash = false;
+                                _expectingStringTerminator = false;
 
-                                if (!HandleHeldContent ())
+                                if (_inKittyGraphicsReply)
+                                {
+                                    string reply = _heldContent.HeldToString ();
+                                    ResetState ();
+                                    KittyGraphicsReply?.Invoke (reply);
+                                }
+                                else if (!HandleHeldContent ())
                                 {
                                     // No match — release as normal output
                                     ReleaseHeld (appendOutput);
@@ -258,7 +272,7 @@ internal abstract class AnsiResponseParserBase (IHeld heldContent, ITimeProvider
                             else
                             {
                                 // Malformed: ESC followed by non-backslash inside OSC — release everything
-                                _oscExpectingBackslash = false;
+                                _expectingStringTerminator = false;
                                 _inOscSequence = false;
                                 ReleaseHeld (appendOutput);
                                 appendOutput (currentObj);
@@ -268,9 +282,9 @@ internal abstract class AnsiResponseParserBase (IHeld heldContent, ITimeProvider
                         {
                             // Possible start of ST (ESC \) — accumulate ESC and wait for next char
                             _heldContent.AddToHeld (currentObj);
-                            _oscExpectingBackslash = true;
+                            _expectingStringTerminator = true;
                         }
-                        else if (currentChar == BEL)
+                        else if (_inOscSequence && currentChar == BEL)
                         {
                             // BEL terminates OSC sequences in many terminals
                             _heldContent.AddToHeld (currentObj);
@@ -328,7 +342,8 @@ internal abstract class AnsiResponseParserBase (IHeld heldContent, ITimeProvider
 
         State = newState;
         _inOscSequence = false;
-        _oscExpectingBackslash = false;
+        _inKittyGraphicsReply = false;
+        _expectingStringTerminator = false;
         _heldContent.ClearHeld ();
     }
 

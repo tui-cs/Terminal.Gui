@@ -150,8 +150,22 @@ public partial class ImageView : View, IDesignable
     ///     then Sixel (if the driver reports <see cref="IDriver.SixelSupport"/>),
     ///     then cell-based rendering as a fallback.
     ///     Set to <see langword="false"/> to always use cell-based rendering.
+    ///     Changing this property clears the cached render and requests a redraw.
     /// </remarks>
-    public bool UseRasterGraphics { get; set; } = true;
+    public bool UseRasterGraphics
+    {
+        get;
+        set
+        {
+            if (field == value)
+            {
+                return;
+            }
+
+            field = value;
+            InvalidateScaledImage (clearCurrentRender: true);
+        }
+    } = true;
 
     /// <summary>
     ///     Gets whether to prefer raster rendering when the terminal supports it.

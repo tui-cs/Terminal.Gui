@@ -99,6 +99,8 @@ Terminal.Gui can render raster images through the same deferred drawing pipeline
 2. Sixel, when Kitty is not active and <xref:Terminal.Gui.Drivers.IDriver.SixelSupport> reports support.
 3. Cell rendering, when no raster protocol is available.
 
+At startup, Terminal.Gui queues the Kitty graphics probe before the Sixel probe. If Sixel detection finishes first, the driver holds that result until Kitty detection finishes, including cell-size detection when Kitty is supported. ImageView can draw with colored cells during detection. The first raster frame uses Kitty when available, or Sixel when Kitty is unavailable and Sixel is supported. This avoids a visible size change from switching protocols during startup. The earlier behavior showed up in a Mandelbrot recording made with tuirec. The raw cast contained two Sixel image blocks before the first Kitty image blocks, showing that Auto had switched protocols after drawing began.
+
 Kitty is preferred because it supports full RGBA pixels and works well in modern macOS terminals such as Kitty, Ghostty, and WezTerm. Sixel remains the fallback for terminals such as Windows Terminal and xterm. The obsolete `ImageView.UseSixel` and `ImageView.IsUsingSixel` members still work as compatibility shims; use `UseRasterGraphics` and `IsUsingRasterGraphics` in new code.
 
 Raster image commands participate in normal composition:
