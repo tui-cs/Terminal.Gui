@@ -57,7 +57,10 @@ public class KittyGraphicsEncoder
 
     internal string EncodeNativeSize (Color [,] pixels, int imageId) => EncodeKitty (pixels, string.Empty, imageId);
 
-    private static string EncodeKitty (Color [,] pixels, string placementSize, int? imageId)
+    internal static string EncodeOverlay (Color [,] pixels, Size? cells, int imageId) =>
+        EncodeKitty (pixels, cells is { } size ? $"c={size.Width},r={size.Height}," : string.Empty, imageId, 1);
+
+    private static string EncodeKitty (Color [,] pixels, string placementSize, int? imageId, int z = -1)
     {
         int width = pixels.GetLength (0);
         int height = pixels.GetLength (1);
@@ -65,7 +68,7 @@ public class KittyGraphicsEncoder
         byte [] rgba = PixelsToRgba (pixels, width, height);
         string base64 = Convert.ToBase64String (rgba);
 
-        return BuildApcSequence (base64, width, height, placementSize, imageId);
+        return BuildApcSequence (base64, width, height, placementSize, imageId, z);
     }
 
     /// <summary>
@@ -147,7 +150,10 @@ public class KittyGraphicsEncoder
     /// <param name="destRows">Number of rows to display the crop in.</param>
     /// <returns>The complete Kitty APC placement escape sequence.</returns>
     public static string EncodePut (int imageId, int placementId, int srcX, int srcY, int srcW, int srcH, int destCols, int destRows) =>
-        $"{APC_START}a=p,i={imageId},p={placementId},x={srcX},y={srcY},w={srcW},h={srcH},c={destCols},r={destRows},z=-1,C=1,q=2{APC_END}";
+        EncodePut (imageId, placementId, new Rectangle (srcX, srcY, srcW, srcH), new Size (destCols, destRows), false);
+
+    internal static string EncodePut (int imageId, int placementId, Rectangle source, Size cells, bool overlay) =>
+        $"{APC_START}a=p,i={imageId},p={placementId},x={source.X},y={source.Y},w={source.Width},h={source.Height},c={cells.Width},r={cells.Height},z={(overlay ? 1 : -1)},C=1,q=2{APC_END}";
 
     /// <summary>
     ///     Encodes a Kitty sequence that deletes a single placement (by image id + placement id), leaving the
@@ -205,7 +211,7 @@ public class KittyGraphicsEncoder
         return rgba;
     }
 
-    private static string BuildApcSequence (string base64, int pixelWidth, int pixelHeight, string placementSize, int? imageId)
+    private static string BuildApcSequence (string base64, int pixelWidth, int pixelHeight, string placementSize, int? imageId, int z)
     {
         var sb = new StringBuilder ();
         int totalLength = base64.Length;
@@ -230,7 +236,7 @@ public class KittyGraphicsEncoder
         // the screen scrolls the whole display up one row on every repaint (animated images march
         // up the screen instead of repainting in place).
         sb.Append (APC_START);
-        sb.Append ($"a=T,f=32,{idField}s={pixelWidth},v={pixelHeight},{placementSize}z=-1,C=1,q=2,m={( isLastChunk ? 0 : 1 )}");
+        sb.Append ($"a=T,f=32,{idField}s={pixelWidth},v={pixelHeight},{placementSize}z={z},C=1,q=2,m={( isLastChunk ? 0 : 1 )}");
         sb.Append (';');
         sb.Append (firstChunk);
         sb.Append (APC_END);
