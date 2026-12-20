@@ -103,4 +103,7 @@ public class RasterImageCommand
     ///     Gets or sets whether covered blank cells need to be emitted as transparent blanks before rendering.
     /// </summary>
     internal bool NeedsTransparentCellClear { get; set; }
+
+    // Used only until the next repaint to find cells exposed by a moving occluder.
+    internal Region? PreviousClip { get; set; }
 }

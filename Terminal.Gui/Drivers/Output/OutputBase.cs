@@ -384,12 +384,12 @@ public abstract class OutputBase
         if (!IsLegacyConsole && UseKittyGraphics)
         {
             EmitVanishedKittyDeletes (buffer);
-            ClearKittyRasterBlankCells (buffer, ref dirtyState);
         }
 
         // Raster images must be written before dirty cells so later text draws above them.
         if (!IsLegacyConsole)
         {
+            ClearRasterBlankCells (buffer, ref dirtyState);
             RenderRasterImages (buffer, renderAfterText: false);
         }
 
@@ -1116,7 +1116,7 @@ public abstract class OutputBase
 
     }
 
-    private void ClearKittyRasterBlankCells (IOutputBuffer buffer, ref OutputDirtyState dirtyState)
+    private void ClearRasterBlankCells (IOutputBuffer buffer, ref OutputDirtyState dirtyState)
     {
         if (buffer.Contents is null)
         {
@@ -1125,7 +1125,17 @@ public abstract class OutputBase
 
         foreach (RasterImageCommand command in buffer.GetRasterImages ())
         {
-            bool clearAllCoveredBlanks = command.IsDirty || command.AlwaysRender || command.NeedsTransparentCellClear;
+            bool repaint = command.IsDirty || command.AlwaysRender;
+
+            // Sixel overlays intentionally preserve text. Clearing an unchanged Sixel
+            // placement would erase it without a subsequent repaint.
+            if (!UseKittyGraphics && (command.RenderAfterText || !repaint
+                                      || (command.PreviousClip is null && !command.NeedsTransparentCellClear)))
+            {
+                continue;
+            }
+
+            bool clearAllCoveredBlanks = (UseKittyGraphics && repaint) || command.NeedsTransparentCellClear;
 
             foreach (Rectangle visibleCells in GetVisibleRasterCellRectangles (command))
             {
@@ -1137,7 +1147,8 @@ public abstract class OutputBase
                     {
                         Cell cell = buffer.Contents [row, col];
 
-                        if (!IsRasterOwnedBlankCell (cell) || (!clearAllCoveredBlanks && !cell.IsDirty))
+                        if (!IsRasterOwnedBlankCell (cell)
+                            || (!clearAllCoveredBlanks && !(UseKittyGraphics ? cell.IsDirty : command.PreviousClip?.Contains (col, row) == false)))
                         {
                             continue;
                         }
@@ -1154,6 +1165,7 @@ public abstract class OutputBase
             }
 
             command.NeedsTransparentCellClear = false;
+            command.PreviousClip = null;
         }
     }
 
