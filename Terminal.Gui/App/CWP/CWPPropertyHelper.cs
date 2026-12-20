@@ -107,7 +107,8 @@ public static class CWPPropertyHelper
         // Do the work (set backing field, update related properties, etc.) BEFORE raising Changed events
         doWork (finalValue);
 
-        ValueChangedEventArgs<T> changedArgs = new (currentValue, finalValue);
+        // doWork may already have assigned the backing field passed by reference.
+        ValueChangedEventArgs<T> changedArgs = new (args.CurrentValue, finalValue);
         currentValue = finalValue;
         onChanged?.Invoke (changedArgs);
         changedEvent?.Invoke (sender, changedArgs);
