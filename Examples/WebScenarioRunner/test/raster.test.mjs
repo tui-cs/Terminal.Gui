@@ -256,8 +256,17 @@ async function runScenario(scenario, check, action = 'Stop') {
         page.on('websocket', socket => socket.on('framereceived', ({ payload }) => {
             output += payload;
         }));
+        // Exercise both desktop shortcuts regardless of the host running Chromium.
+        const mac = action === 'Escape';
+        await page.addInitScript(mac => {
+            Object.defineProperty(navigator, 'userAgentData', { value: mac ? undefined : { platform: 'Windows' } });
+            Object.defineProperty(navigator, 'platform', { value: mac ? 'MacIntel' : 'Win32' });
+        }, mac);
         await page.goto(url);
         await page.getByText('Ready', { exact: true }).waitFor();
+        const shortcut = page.locator('#shortcut');
+        const quitHint = mac ? '⌘W to Quit' : 'Ctrl+W to Quit';
+        assert.equal(await shortcut.innerText(), quitHint);
         // Compare the composited screen, including WebGL backgrounds. Ignore
         // the first row because the idle cursor can change with keyboard focus.
         const bounds = await page.locator('.xterm-screen').boundingBox();
@@ -271,6 +280,7 @@ async function runScenario(scenario, check, action = 'Stop') {
         await page.locator('#scenario-selection').getByText(scenario, { exact: true }).waitFor();
         await page.getByRole('button', { name: 'Run', exact: true }).click();
         await page.getByText('Running ' + scenario, { exact: true }).waitFor();
+        assert.equal(await shortcut.innerText(), 'Esc to Stop');
 
         await check(page, () => output);
         assert(!(await capture()).equals(blank), 'The scenario must paint visible output before closing');
@@ -280,6 +290,7 @@ async function runScenario(scenario, check, action = 'Stop') {
             await page.getByRole('button', { name: 'Stop', exact: true }).click();
         }
         await page.waitForFunction(() => !document.querySelector('#run').disabled);
+        assert.equal(await shortcut.innerText(), quitHint);
         assert(await page.evaluate(() => {
             const buffer = terminal.buffer.active;
             return buffer.type === 'normal' && buffer.length === terminal.rows

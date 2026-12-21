@@ -31,7 +31,9 @@ npm start
 
 This example installs a local copy of [@terminal-gui/web](../../Terminal.Gui.Web/README.md). To pick up changes in `Terminal.Gui.Web`, stop the host, run `npm ci` again in this directory and restart it.
 
-Open [the scenario picker](http://127.0.0.1:5178). The first item is selected by default. Choose any scenario and click **Run**. To end the session or choose another scenario, click **Stop**.
+Open [the scenario picker](http://127.0.0.1:5178). The first item is selected by default. Choose any scenario and click **Run**. To return to the picker, press **Esc** in the terminal or click **Stop**. If a dialog is open, **Esc** may close it first.
+
+To quit the picker, close the browser tab with **Ctrl+W** on Windows or Linux, or **⌘W** on macOS. The local server keeps running.
 
 To check Unicode rendering, run **Markdown Tables** and inspect the row with `界`, an accented letter, and `👩‍💻`. The table borders should align across that row and the surrounding rows.
 

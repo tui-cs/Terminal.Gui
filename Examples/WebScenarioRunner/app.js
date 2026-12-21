@@ -5,6 +5,10 @@ const pickerSelection = document.querySelector('#scenario-selection');
 const run = document.querySelector('#run');
 const stop = document.querySelector('#stop');
 const status = document.querySelector('#status');
+const shortcut = document.querySelector('#shortcut');
+const platform = navigator.userAgentData?.platform || navigator.platform;
+const quitHint = /Mac|iPhone|iPad|iPod/.test(platform) ? '⌘W to Quit' : 'Ctrl+W to Quit';
+shortcut.textContent = quitHint;
 
 let client;
 let terminal;
@@ -45,6 +49,7 @@ document.querySelector('form').addEventListener('submit', event => {
     run.disabled = true;
     stop.disabled = false;
     status.textContent = 'Starting ' + picker.value + '…';
+    shortcut.textContent = '';
 });
 
 stop.addEventListener('click', () => client.disconnect());
@@ -55,6 +60,7 @@ function onClose(event) {
     updatePicker();
     run.disabled = false;
     stop.disabled = true;
+    shortcut.textContent = quitHint;
     status.textContent = event.reason || (event.code === 1000 ? 'Scenario stopped.' : 'Connection closed.');
     if (returnFocus) run.focus();
 }
@@ -63,7 +69,10 @@ async function loadScenarios() {
     try {
         const { createTerminalGui } = await import('./terminal-gui.js');
         client = createTerminalGui(document.querySelector('#terminal'), {
-            onOpen() { status.textContent = 'Running ' + picker.value; },
+            onOpen() {
+                status.textContent = 'Running ' + picker.value;
+                shortcut.textContent = 'Esc to Stop';
+            },
             onClose
         });
         ({ terminal, imageAddon } = client);

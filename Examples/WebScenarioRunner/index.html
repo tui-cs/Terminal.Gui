@@ -17,7 +17,9 @@
     #scenario-picker summary { cursor: pointer; border: 1px solid #596575; border-radius: .25rem; padding: .35rem .5rem; }
     #scenario-picker summary[aria-disabled="true"] { opacity: .6; cursor: default; }
     #scenario { position: absolute; top: 100%; left: 0; z-index: 20; max-width: min(28rem, 80vw); background: #101419; color: inherit; }
-    #status { margin: .5rem 0 0; color: #b7c5d4; overflow-wrap: anywhere; }
+    .status-line { display: flex; justify-content: space-between; gap: .5rem; margin: .5rem 0 0; color: #b7c5d4; }
+    #status { overflow-wrap: anywhere; }
+    #shortcut { white-space: nowrap; }
     main { flex: 1; min-height: 0; overflow: hidden; padding: .5rem; }
     #terminal { height: 100%; }
   </style>
@@ -35,7 +37,10 @@
       <button id="run" disabled>Run</button>
       <button id="stop" type="button" disabled>Stop</button>
     </form>
-    <p id="status" role="status">Loading scenarios…</p>
+    <p class="status-line" role="status">
+      <span id="status">Loading scenarios…</span>
+      <span id="shortcut"></span>
+    </p>
   </header>
   <main aria-label="Scenario terminal"><div id="terminal"></div></main>
 </body>
