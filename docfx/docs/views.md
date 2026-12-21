@@ -172,6 +172,24 @@ Provides a hex editor with the left side showing the hex values of the bytes in 
 
 Displays an image represented as a 2D array of <xref:Terminal.Gui.Drawing.Color> pixels. Supports two rendering modes: cell-based (one colored space per pixel, works everywhere) and raster-based (for terminals that support either the Sixel or Kitty graphics protocols).
 
+To animate pixels over existing controls, add an `ImageView` with `IsRasterOverlay` enabled. The overlay passes mouse input through to the controls beneath it and does not take keyboard focus.
+
+```csharp
+ImageView overlay = new () { IsRasterOverlay = true, Width = Dim.Fill (), Height = Dim.Fill () };
+window.Add (overlay);
+
+// Assign each frame on the UI thread, even when reusing the same Color[,] array.
+overlay.Image = pixels;
+
+// To stop the animation, stop your timer and clear the overlay.
+overlay.Image = null;
+```
+
+Kitty and Sixel display pixels at native size, aligned to the bottom left of the overlay's viewport. To position the overlay, set its `X`, `Y`, `Width` and `Height`. Terminals without raster support keep the underlying text visible. To avoid scrolling at the bottom of a Sixel terminal, assign a `SixelEncoder` with `AvoidBottomScroll` enabled.
+
+To draw an animation over text, borders, and raster images, position the overlay over those views. Kitty uses terminal placements. For Sixel, the driver blends the overlay with the underlying image and emits the result after text. It clears glyphs covered by opaque pixels without changing the text buffer. In cells with both transparent and opaque pixels, the terminal determines how the glyph and pixels appear together. Moving or removing the overlay restores the original content. Both protocols respect the clip of a dialog above the overlay.
+
+To compare the two rendering paths in the **Images** scenario, choose **Start Fire** and toggle **Without ImageView**. Each switch restarts the simulation. The default uses an overlay ImageView. Checking the box draws the animation directly through the output buffer.
 
 ![ImageView](../images/views/ImageView.gif)
 
