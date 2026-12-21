@@ -9,7 +9,7 @@ public partial class ImageView
     {
         base.OnDrawingContent (context);
 
-        if (_image is null)
+        if (IsRasterOverlay || _image is null)
         {
             return true;
         }
