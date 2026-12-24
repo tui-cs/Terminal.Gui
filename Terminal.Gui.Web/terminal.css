@@ -1,0 +1,10 @@
+@import url("./xterm.css");
+
+.xterm .object-replacement { position: absolute; z-index: 1; pointer-events: none; }
+.xterm .object-replacement::after {
+  content: "";
+  position: absolute;
+  inset: 20% 12%;
+  border: 1px dashed #d0d0d0;
+  pointer-events: none;
+}
