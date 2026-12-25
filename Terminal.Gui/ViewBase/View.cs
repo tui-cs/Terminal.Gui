@@ -587,11 +587,8 @@ public partial class View : IDisposable, ISupportInitializeNotification
     private static string NormalizeTitle (string? value) => value ?? string.Empty;
 
     private void SetTitleTextFormatterSize () =>
-        TitleTextFormatter.ConstrainToSize = new Size (TextFormatter.GetWidestLineLength (TitleTextFormatter.Text)
-                                                       - (TitleTextFormatter.Text.Contains ((char)HotKeySpecifier.Value)
-                                                              ? Math.Max (HotKeySpecifier.GetColumns (), 0)
-                                                              : 0),
-                                                       1);
+        TitleTextFormatter.ConstrainToSize =
+            new Size (TextFormatter.GetWidestLineLength (TitleTextFormatter.Text) - TitleTextFormatter.GetHotKeySpecifierLength (), 1);
 
     /// <summary>
     ///     Called before the <see cref="View.Title"/> changes. Invokes the <see cref="TitleChanging"/> event, which can

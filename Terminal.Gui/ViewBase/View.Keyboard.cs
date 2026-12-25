@@ -351,6 +351,15 @@ public partial class View // Keyboard APIs
             }
 
             TitleTextFormatter.HotKeySpecifier = TextFormatter.HotKeySpecifier = value;
+
+            if (!string.IsNullOrEmpty (_title))
+            {
+                // Whether the specifier is drawn as part of the Title may have changed.
+                TitleTextFormatter.NeedsFormat = true;
+                SetTitleTextFormatterSize ();
+                SetNeedsDraw ();
+            }
+
             SetHotKeyFromTitle ();
         }
     }

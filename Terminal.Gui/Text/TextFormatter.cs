@@ -558,7 +558,8 @@ public class TextFormatter
     ///     in the <see cref="Text"/> property.
     /// </summary>
     /// <remarks>
-    ///     Only the first HotKey specifier found in <see cref="Text"/> is supported.
+    ///     Only a specifier that marks a HotKey (see <see cref="FindHotKey"/>) is counted, because it is removed from the
+    ///     formatted text. Any other occurrence of the specifier is regular text.
     /// </remarks>
     /// <param name="isWidth">
     ///     If <see langword="true"/> (the default) the width required for the HotKey specifier is returned. Otherwise, the
@@ -571,16 +572,15 @@ public class TextFormatter
     /// </returns>
     public int GetHotKeySpecifierLength (bool isWidth = true)
     {
-        if (isWidth)
+        bool directionMatches = isWidth ? IsHorizontalDirection (Direction) : IsVerticalDirection (Direction);
+
+        // A specifier that does not mark a HotKey is regular text; it is drawn and takes up space.
+        if (!directionMatches || !FindHotKey (Text, HotKeySpecifier, out _, out _))
         {
-            return IsHorizontalDirection (Direction) && Text?.Contains ((char)HotKeySpecifier.Value) == true
-                       ? Math.Max (HotKeySpecifier.GetColumns (), 0)
-                       : 0;
+            return 0;
         }
 
-        return IsVerticalDirection (Direction) && Text?.Contains ((char)HotKeySpecifier.Value) == true
-                   ? Math.Max (HotKeySpecifier.GetColumns (), 0)
-                   : 0;
+        return Math.Max (HotKeySpecifier.GetColumns (), 0);
     }
 
     /// <summary>Gets a list of formatted lines, constrained to <see cref="ConstrainToSize"/>.</summary>
