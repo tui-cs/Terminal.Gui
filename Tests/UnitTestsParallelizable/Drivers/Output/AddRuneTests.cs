@@ -343,4 +343,23 @@ public class AddRuneTests (ITestOutputHelper output) : TestDriverBase
             output,
             driver);
     }
+
+    // Claude Code - Opus 5.6
+    [Theory]
+    [InlineData ('\u007F', "␡")]
+    [InlineData ('\u0080', "␦")]
+    [InlineData ('\u009B', "␦")] // CSI: must never reach the terminal
+    public void AddStr_And_FillRect_Replace_Controls_With_One_Column_Glyph (char control, string expected)
+    {
+        OutputBufferImpl buffer = new ();
+        buffer.SetSize (3, 2);
+
+        buffer.Move (0, 0);
+        buffer.AddStr ($"{control}A");
+        buffer.FillRect (new (0, 1, 1, 1), control);
+
+        Assert.Equal (expected, buffer.Contents! [0, 0].Grapheme);
+        Assert.Equal ("A", buffer.Contents [0, 1].Grapheme);
+        Assert.Equal (expected, buffer.Contents [1, 0].Grapheme);
+    }
 }
