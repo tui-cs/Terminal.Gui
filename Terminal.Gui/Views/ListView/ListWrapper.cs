@@ -1,8 +1,8 @@
 using System.Collections;
 using System.Collections.ObjectModel;
 using System.Collections.Specialized;
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
-using System.Reflection;
 
 namespace Terminal.Gui.Views;
 
@@ -10,7 +10,11 @@ namespace Terminal.Gui.Views;
 ///     Provides a default implementation of <see cref="IListDataSource"/> that renders <see cref="ListView"/> items
 ///     using <see cref="object.ToString()"/>.
 /// </summary>
-public class ListWrapper<T> : IListDataSource, IListViewLayout, IListViewSortable
+/// <typeparam name="T">
+///     The item type. Its public properties are preserved when an app is trimmed or published with Native AOT, so
+///     <see cref="ListView.ColumnHeader.MemberName"/> can read them.
+/// </typeparam>
+public class ListWrapper<[DynamicallyAccessedMembers (DynamicallyAccessedMemberTypes.PublicProperties)] T> : IListDataSource, IListViewLayout, IListViewSortable
 {
     /// <summary>
     ///     Creates a new instance of <see cref="ListWrapper{T}"/> that wraps the specified
@@ -893,10 +897,7 @@ public class ListWrapper<T> : IListDataSource, IListViewLayout, IListViewSortabl
             return " ";
         }
 
-#pragma warning disable IL2075 // MemberName is an app-supplied public property.
-        PropertyInfo? property = source.GetType ().GetProperty (header.MemberName);
-#pragma warning restore IL2075
-        object? raw = property?.GetValue (source);
+        object? raw = GetMemberValue (source, header.MemberName);
 
         if (raw is null)
         {
@@ -912,6 +913,14 @@ public class ListWrapper<T> : IListDataSource, IListViewLayout, IListViewSortabl
 
         return string.Format (header.MemberFormat, converted);
     }
+
+    // A #pragma only silences the analyzer in this build. The attribute is stored in the assembly, so it also applies when an
+    // app that uses Terminal.Gui is trimmed or published with Native AOT.
+    [UnconditionalSuppressMessage (
+        "Trimming",
+        "IL2075",
+        Justification = "The public properties of T are preserved by its DynamicallyAccessedMembers annotation. Apps must preserve properties declared only on types derived from T.")]
+    private static object? GetMemberValue (object source, string memberName) => source.GetType ().GetProperty (memberName)?.GetValue (source);
 
     private static string FormatText (string text, ListView.ColumnHeader header)
     {
@@ -1432,9 +1441,7 @@ public class ListWrapper<T> : IListDataSource, IListViewLayout, IListViewSortabl
 
         if (value is not (string or IList) && header is { MemberName.Length: > 0 })
         {
-#pragma warning disable IL2075 // MemberName is an app-supplied public property.
-            raw = value.GetType ().GetProperty (header.MemberName)?.GetValue (value);
-#pragma warning restore IL2075
+            raw = GetMemberValue (value, header.MemberName);
         }
         else if (value is string && column != 0)
         {
