@@ -531,6 +531,12 @@ internal partial class ApplicationImpl
             if (wasTop)
             {
                 TopRunnable = previousRunnable;
+
+                // Redrawing the restored view alone cannot erase cells outside its frame.
+                if (previousRunnable is View restored && runnable is View ended && !restored.Frame.Contains (ended.Frame))
+                {
+                    ClearScreenNextIteration = true;
+                }
             }
             else
             {

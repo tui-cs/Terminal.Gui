@@ -34,6 +34,7 @@
         <ProjectReference Include="..\..\Tests\AppTestHelpers.XunitHelpers\AppTestHelpers.XunitHelpers.csproj" />
         <ProjectReference Include="..\..\Tests\AppTestHelpers\AppTestHelpers.csproj" />
         <ProjectReference Include="..\..\Examples\UICatalog\UICatalog.csproj" />
+        <ProjectReference Include="..\..\Examples\ScenarioRunner\ScenarioRunner.csproj" />
         <ProjectReference Include="..\UnitTests.Legacy\UnitTests.Legacy.csproj" />
     </ItemGroup>
     <ItemGroup>

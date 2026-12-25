@@ -27,6 +27,11 @@ public static class Program
     {
         Console.OutputEncoding = Encoding.Default;
 
+        return Parse (args).Invoke ();
+    }
+
+    internal static ParseResult Parse (string [] args)
+    {
         // Process command line args
         // If no driver is provided, the default driver is used.
         // Get allowed driver names
@@ -78,9 +83,12 @@ public static class Program
                                });
 
         // Run command
-        Argument<string> scenarioArgument = new ("scenario") { Description = "The name of the Scenario to run." };
+        Argument<string?> scenarioArgument = new ("scenario")
+        {
+            Description = "The scenario to run. Omit the name to open the picker.", DefaultValueFactory = _ => null
+        };
 
-        Command runCommand = new ("run", "Run a specific scenario") { scenarioArgument };
+        Command runCommand = new ("run", "Run a scenario or open the interactive picker") { scenarioArgument };
 
         runCommand.Options.Add (driverOption);
         runCommand.Options.Add (disableConfigManagement);
@@ -90,7 +98,7 @@ public static class Program
         runCommand.SetAction (parseResult =>
                               {
                                   // Extract the values ​​using parseResult.
-                                  string scenarioName = parseResult.GetRequiredValue (scenarioArgument);
+                                  string? scenarioName = parseResult.GetValue (scenarioArgument);
                                   string driver = parseResult.GetRequiredValue (driverOption);
                                   bool disableCm = parseResult.GetRequiredValue (disableConfigManagement);
                                   bool force16 = parseResult.GetRequiredValue (force16Colors);
@@ -106,17 +114,7 @@ public static class Program
                                       runner.SetRuntimeConfig (driver, force16 ? true : null);
                                   }
 
-                                  Scenario? scenario = FindScenario (scenarioName);
-
-                                  if (scenario is null)
-                                  {
-                                      Console.Error.WriteLine ($"Scenario '{scenarioName}' not found.");
-
-                                      return; // SetAction returns void, so the empty return value works.
-                                  }
-
-                                  // Pass force16 only if explicitly set (default false means not set)
-                                  runner.RunScenario (scenarioName, false);
+                                  RunScenario (runner, scenarioName);
                               });
 
         // Benchmark command
@@ -137,12 +135,12 @@ public static class Program
         benchmarkCommand.SetAction (parseResult =>
                                     {
                                         // Extract the values ​​using parseResult.
-                                        string scenarioName = parseResult.GetRequiredValue (scenarioArgument);
+                                        string? scenarioName = parseResult.GetValue (benchmarkScenarioArgument);
                                         string driver = parseResult.GetRequiredValue (driverOption);
                                         bool disableCm = parseResult.GetRequiredValue (disableConfigManagement);
                                         bool force16 = parseResult.GetRequiredValue (force16Colors);
                                         uint timeout = parseResult.GetRequiredValue (benchmarkTimeout);
-                                        string file = parseResult.GetRequiredValue (resultsFile);
+                                        string? file = parseResult.GetValue (resultsFile);
                                         string logLevel = parseResult.GetRequiredValue (debugLogLevel);
 
                                         SetupLogging (logLevel);
@@ -201,7 +199,27 @@ public static class Program
 
         RootCommand rootCommand = new ("Terminal.Gui Scenario Runner - Run and benchmark Terminal.Gui scenarios") { listCommand, runCommand, benchmarkCommand };
 
-        return rootCommand.Parse (args).Invoke ();
+        // Keep the optional run prefix out of benchmark's positional arguments.
+        string [] commandArgs = args switch
+        {
+            [] => ["run"],
+            ["run", "benchmark", ..] => args [1..],
+            _ => args
+        };
+
+        return rootCommand.Parse (commandArgs);
+    }
+
+    internal static void RunScenario (Runner runner, string? name)
+    {
+        if (name is not null && FindScenario (name) is not null)
+        {
+            runner.RunScenario (name, false);
+
+            return;
+        }
+
+        ScenarioPicker.Run (runner, name);
     }
 
     private static Scenario? FindScenario (string name)
