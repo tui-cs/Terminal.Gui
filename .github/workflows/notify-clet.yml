@@ -40,7 +40,7 @@ jobs:
             throw new Error('Invalid Terminal.Gui publish evidence');
           }
           if (status === 409) {
-            console.log('NuGet already had this version. Skipping clet notification.');
+            console.log(`::warning::Terminal.Gui ${version} already exists on NuGet (HTTP 409). Skipped clet notification. Check for an existing clet Release run before manual recovery. See .github/workflows/README.md#clet-notification-recovery.`);
           } else {
             fs.appendFileSync(process.env.GITHUB_OUTPUT, `tg_version=${version}\n`);
           }

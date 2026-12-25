@@ -68,6 +68,23 @@ The repository uses multiple GitHub Actions workflows. What runs and when:
 - **Additional actions on tag push** (`v*`):
   - Triggers Terminal.Gui.templates repository update via repository_dispatch (requires `TEMPLATE_REPO_TOKEN` secret)
 
+#### Notify clet (`notify-clet.yml`)
+
+A successful `v*` publish (including RC and beta tags) sends `tg-main-published` once the newly uploaded Terminal.Gui version is downloadable. Only HTTP 201 or 202 from the primary package upload qualifies. A duplicate (409) can retry symbols and skips notification. Develop publishes skip this job.
+
+A `tui-cs` administrator must install a private organization-owned GitHub App on **tui-cs/clet only** with **Contents: Read and write** for `repository_dispatch`. Configure both entries in **tui-cs/Terminal.Gui → Settings → Secrets and variables → Actions** to mint a short-lived installation token:
+
+- Repository variable `CLET_DISPATCH_APP_CLIENT_ID` — the app's Client ID, distinct from its numeric App ID.
+- Repository secret `CLET_DISPATCH_APP_PRIVATE_KEY` — the complete generated PEM, including its header and footer.
+
+#### clet notification recovery
+
+A later publish step can fail after NuGet accepts the package. A retry may then succeed with HTTP 409 and leave clet without a release. Notification reruns also skip dispatch.
+
+1. Find the original tagged Publish run's `terminal-gui-publish-result-<attempt>` artifact. Check the tag and `version` in `publish-result.json` and confirm that exact Terminal.Gui version is downloadable from NuGet. If a timeout left no artifact, verify the upload and version against the tagged build and NuGet before proceeding.
+2. Check [clet Release runs](https://github.com/tui-cs/clet/actions/workflows/release.yml) for that `tg_version`, including queued and running builds. If a run exists, investigate it before starting another. If the upload or dispatch is uncertain, stop and confirm with a maintainer.
+3. If the notification was missed, run **Release → Run workflow** in clet on `main` once with `tg_version` set to the exact package version (without the tag's leading `v`). Confirm the run uses that version. No republish is needed.
+
 ### 6) Build and publish API docs (`.github/workflows/api-docs.yml`)
 
 - **Triggers**: push to `develop`, and `workflow_dispatch`
