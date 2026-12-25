@@ -105,6 +105,8 @@ public sealed class MainWindow : Runnable
 | `Terminal.Gui.Text` | `TextFormatter`, `TextDirection` |
 | `Terminal.Gui.Configuration` | `TuiConfigurationBuilder`, Settings POCOs, themes |
 
+`View.TextDirection` is automatic until explicitly set. The first strong Unicode bidirectional character determines LTR or RTL direction. Text without a strong character uses the Windows keyboard layout when available, or the thread culture fallback. [Text direction](docfx/docs/View.md#text-direction)
+
 ### Layout System (Pos/Dim)
 
 ```csharp

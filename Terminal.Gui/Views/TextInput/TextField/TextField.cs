@@ -1,19 +1,26 @@
 namespace Terminal.Gui.Views;
 
-/// <summary>Single-line text editor.</summary>
+/// <summary>Single-line text editor with horizontal and vertical text directions, bidirectional caret movement, and grapheme-aware selection.</summary>
 /// <remarks>
 /// <img src="../images/views/TextField.gif" alt="TextField demo"/>
 ///     <para>The <see cref="TextField"/> <see cref="View"/> provides editing functionality and mouse support.</para>
+///     <para>
+///         <see cref="InsertionPoint"/> and selection use grapheme indices in input order. The caret follows the
+///         visual direction of each run and can change screen position at a run boundary.
+///     </para>
 ///     <para>Default key bindings:</para>
 ///     <list type="table">
 ///         <listheader>
 ///             <term>Key</term> <description>Action</description>
 ///         </listheader>
 ///         <item>
-///             <term>Left, Ctrl+B</term> <description>Moves the cursor left.</description>
+///             <term>Left, Ctrl+B</term> <description>Moves backward by one grapheme in input order.</description>
 ///         </item>
 ///         <item>
-///             <term>Right, Ctrl+F</term> <description>Moves the cursor right.</description>
+///             <term>Right, Ctrl+F</term> <description>Moves forward by one grapheme in input order.</description>
+///         </item>
+///         <item>
+///             <term>Up, Down (vertical text)</term> <description>Moves backward or forward by one grapheme in input order.</description>
 ///         </item>
 ///         <item>
 ///             <term>Home, Ctrl+Home</term> <description>Moves the cursor to the start of the text.</description>
@@ -28,7 +35,7 @@ namespace Terminal.Gui.Views;
 ///             <term>Ctrl+Right, Ctrl+Down</term> <description>Moves one word right.</description>
 ///         </item>
 ///         <item>
-///             <term>Shift+&lt;movement&gt;</term> <description>Extends the selection in the given direction.</description>
+///             <term>Shift+&lt;movement&gt;</term> <description>Extends the selection in input order.</description>
 ///         </item>
 ///         <item>
 ///             <term>Delete, Ctrl+D</term> <description>Deletes the character in front of the cursor.</description>
