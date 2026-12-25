@@ -124,7 +124,7 @@ public partial class ImageView
         // Kitty source-crop path: transmit the full source image once and pan/zoom it with tiny placement
         // updates that crop a different region — no per-frame pixel re-transmit (and so no flash) and no
         // CPU scale/encode. The terminal does the scaling from the resident image.
-        if (request.Key.UseKitty && _image is { } image)
+        if (request.Key.UseKitty && !request.Key.UsePrescaledKitty && _image is { } image)
         {
             Size scaledPixels = ComputeScaledSize (request.VisibleSource, request.TargetSize, request.Key.AllowUpscale, request.Key.PreserveAspectRatio);
             Size cellSize = request.Resolution is { } resolution ? GetSixelCellSize (scaledPixels, resolution) : scaledPixels;
@@ -206,7 +206,8 @@ public partial class ImageView
             DestinationCells = new Rectangle (sixelDestinationCells.Location, scaledCellSize),
             Encoder = SixelEncoder,
             PreparedSixelEncoder = _preparedSixelEncoder,
-            SixelCellPixelSize = request.Resolution,
+            SixelCellPixelSize = request.Key.UseKitty ? null : request.Resolution,
+            KittyNativeCellPixelSize = request.Key.UseKitty ? request.Resolution : null,
             IsDirty = true
         };
 

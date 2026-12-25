@@ -18,6 +18,66 @@ namespace ApplicationTests;
 [Collection ("Application Tests")]
 public class MainLoopCoordinatorTests (ITestOutputHelper outputHelper) : IDisposable
 {
+    [Theory]
+    [InlineData (true)]
+    [InlineData (false)]
+    public void RasterProbes_QueueKittyFirstAndPublishSixelAfterKitty (bool kittySupported)
+    {
+        AnsiResponseParser parser = new (new Terminal.Gui.Time.SystemTimeProvider ());
+        Mock<IInputProcessor> input = new ();
+        input.Setup (i => i.GetParser ()).Returns (parser);
+        Mock<IDriver> driver = new ();
+        driver.Setup (d => d.GetInputProcessor ()).Returns (input.Object);
+        List<AnsiEscapeSequenceRequest> requests = [];
+        driver.Setup (d => d.QueueAnsiRequest (It.IsAny<AnsiEscapeSequenceRequest> ()))
+              .Callback<AnsiEscapeSequenceRequest> (requests.Add);
+        List<object> published = [];
+        driver.Setup (d => d.SetKittyGraphicsSupport (It.IsAny<KittyGraphicsSupportResult> ()))
+              .Callback<KittyGraphicsSupportResult> (published.Add);
+        driver.Setup (d => d.SetSixelSupport (It.IsAny<SixelSupportResult> ()))
+              .Callback<SixelSupportResult> (published.Add);
+
+        MainLoopCoordinator<char>.QueueRasterGraphicsProbes (driver.Object, () => { });
+
+        Assert.Equal (2, requests.Count);
+        Assert.StartsWith ("\x1b_Ga=q,i=", requests [0].Request);
+        Assert.Equal (EscSeqUtils.CSI_SendDeviceAttributes.Request, requests [1].Request);
+        requests [1].ResponseReceived ("\x1b[?62;4;c");
+        requests [2].ResponseReceived ("\x1b[6;20;10t");
+        Assert.Empty (published);
+
+        if (kittySupported)
+        {
+            string query = requests [0].Request!;
+            string imageId = query.Split (',') [1];
+            parser.ProcessInput ($"\x1b_G{imageId};OK\x1b\\");
+            Assert.Empty (published);
+            requests [3].ResponseReceived ("\x1b[6;16;8t");
+        }
+        else
+        {
+            requests [0].ResponseReceived ("\x1b[?62;4;c");
+        }
+
+        Assert.Collection (published,
+                           result =>
+                           {
+                               KittyGraphicsSupportResult kitty = Assert.IsType<KittyGraphicsSupportResult> (result);
+                               Assert.Equal (kittySupported, kitty.IsSupported);
+
+                               if (kittySupported)
+                               {
+                                   Assert.Equal (new Size (8, 16), kitty.Resolution);
+                               }
+                           },
+                           result =>
+                           {
+                               SixelSupportResult sixel = Assert.IsType<SixelSupportResult> (result);
+                               Assert.True (sixel.IsSupported);
+                               Assert.Equal (new Size (10, 20), sixel.Resolution);
+                           });
+    }
+
     private readonly List<IApplication> _createdApps = [];
 
     public void Dispose ()

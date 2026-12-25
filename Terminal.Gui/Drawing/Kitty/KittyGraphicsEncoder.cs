@@ -53,6 +53,11 @@ public class KittyGraphicsEncoder
     /// </param>
     /// <returns>The complete Kitty APC escape sequence string.</returns>
     public string EncodeKitty (Color [,] pixels, int destCols, int destRows, int? imageId = null)
+        => EncodeKitty (pixels, $"c={destCols},r={destRows},", imageId);
+
+    internal string EncodeNativeSize (Color [,] pixels, int imageId) => EncodeKitty (pixels, string.Empty, imageId);
+
+    private static string EncodeKitty (Color [,] pixels, string placementSize, int? imageId)
     {
         int width = pixels.GetLength (0);
         int height = pixels.GetLength (1);
@@ -60,7 +65,7 @@ public class KittyGraphicsEncoder
         byte [] rgba = PixelsToRgba (pixels, width, height);
         string base64 = Convert.ToBase64String (rgba);
 
-        return BuildApcSequence (base64, width, height, destCols, destRows, imageId);
+        return BuildApcSequence (base64, width, height, placementSize, imageId);
     }
 
     /// <summary>
@@ -200,7 +205,7 @@ public class KittyGraphicsEncoder
         return rgba;
     }
 
-    private static string BuildApcSequence (string base64, int pixelWidth, int pixelHeight, int destCols, int destRows, int? imageId)
+    private static string BuildApcSequence (string base64, int pixelWidth, int pixelHeight, string placementSize, int? imageId)
     {
         var sb = new StringBuilder ();
         int totalLength = base64.Length;
@@ -225,7 +230,7 @@ public class KittyGraphicsEncoder
         // the screen scrolls the whole display up one row on every repaint (animated images march
         // up the screen instead of repainting in place).
         sb.Append (APC_START);
-        sb.Append ($"a=T,f=32,{idField}s={pixelWidth},v={pixelHeight},c={destCols},r={destRows},z=-1,C=1,q=2,m={( isLastChunk ? 0 : 1 )}");
+        sb.Append ($"a=T,f=32,{idField}s={pixelWidth},v={pixelHeight},{placementSize}z=-1,C=1,q=2,m={( isLastChunk ? 0 : 1 )}");
         sb.Append (';');
         sb.Append (firstChunk);
         sb.Append (APC_END);

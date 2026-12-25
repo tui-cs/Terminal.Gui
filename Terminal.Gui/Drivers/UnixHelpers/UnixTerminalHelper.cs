@@ -121,33 +121,7 @@ internal static class UnixTerminalHelper
                 return;
             }
 
-            // Save the current terminal state (raw mode) so we can restore it after resume.
-            SaveTerminalState ();
-
-            // Leave the alternate screen buffer and show cursor.
-            output.Write (EscSeqUtils.CSI_RestoreCursorAndRestoreAltBufferWithBackscroll);
-            output.Write (EscSeqUtils.CSI_ShowCursor);
-
-            // Restore terminal to cooked mode so the shell can function while we're stopped.
-            // The raw mode state was saved above and will be restored after resume.
-            RunSttySane ();
-
-            Logging.Information ("UnixTerminalHelper.Suspend: Terminal restored to cooked mode, calling SuspendHelper.Suspend...");
-
-            if (!SuspendHelper.Suspend ())
-            {
-                Logging.Warning ("UnixTerminalHelper.Suspend: SuspendHelper.Suspend() returned false");
-
-                return;
-            }
-
-            Logging.Information ("UnixTerminalHelper.Suspend: Resumed from suspend! Restoring raw mode...");
-
-            // Restore the saved raw mode terminal state.
-            RestoreTerminalState ();
-
-            // Re-enter the alternate screen buffer.
-            output.Write (EscSeqUtils.CSI_SaveCursorAndActivateAltBufferNoBackscroll);
+            SuspendHelper.WithScreenSwitch (output, SuspendInCookedMode);
         }
         catch (Exception ex)
         {
@@ -166,6 +140,25 @@ internal static class UnixTerminalHelper
             }
 
             output.Write (EscSeqUtils.CSI_EnableBracketedPaste);
+        }
+    }
+
+    private static void SuspendInCookedMode ()
+    {
+        SaveTerminalState ();
+
+        try
+        {
+            RunSttySane ();
+
+            if (!SuspendHelper.Suspend ())
+            {
+                Logging.Warning ("UnixTerminalHelper.Suspend: SuspendHelper.Suspend() returned false");
+            }
+        }
+        finally
+        {
+            RestoreTerminalState ();
         }
     }
 

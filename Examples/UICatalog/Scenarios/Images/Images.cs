@@ -96,6 +96,16 @@ public class Images : Scenario
         cbUseBackgroundRendering.ValueChanging += (_, evt) => SetBackgroundRendering (evt.NewValue == CheckState.Checked);
         _win.Add (cbUseBackgroundRendering);
 
+        CheckBox cbExactKittySizing = new ()
+        {
+            X = Pos.Right (cbUseBackgroundRendering) + 2,
+            Y = Pos.Top (cbUseBackgroundRendering),
+            Value = CheckState.Checked,
+            Text = "Exact Kitty sizing"
+        };
+        cbExactKittySizing.ValueChanged += (_, evt) => _rasterImageView.IgnorePrescaledKittyGraphics = evt.NewValue != CheckState.Checked;
+        _win.Add (cbExactKittySizing);
+
         Label protocolLabel = new () { Y = Pos.Bottom (_cbUseRasterGraphics), Text = "Raster protocol:" };
 
         _osRasterProtocol = new OptionSelector
