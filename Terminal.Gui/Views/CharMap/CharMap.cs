@@ -529,9 +529,9 @@ public class CharMap : View, IDesignable, IValue<Rune>
         {
             ScrollHorizontal (offsetToNewCursor.X - (RowLabelWidth + 1));
         }
-        else if (offsetToNewCursor.X >= Viewport.Width)
+        else if (offsetToNewCursor.X > LastGlyphX)
         {
-            ScrollHorizontal (offsetToNewCursor.X - Viewport.Width + 1);
+            ScrollHorizontal (offsetToNewCursor.X - LastGlyphX);
         }
     }
 
@@ -732,7 +732,7 @@ public class CharMap : View, IDesignable, IValue<Rune>
     {
         Point cursor = GetCursor (SelectedCodePoint);
 
-        if (cursor.X >= RowLabelWidth && cursor.X < Viewport.Width && cursor.Y > 0 && cursor.Y < Viewport.Height)
+        if (cursor.X >= RowLabelWidth && cursor.X <= LastGlyphX && cursor.Y > 0 && cursor.Y < Viewport.Height)
         {
             // Convert to Screen coordinates
             Cursor = Cursor with { Position = ViewportToScreen (cursor) };
@@ -749,6 +749,10 @@ public class CharMap : View, IDesignable, IValue<Rune>
     #region Drawing
 
     private static int RowLabelWidth => $"U+{MAX_CODE_POINT:x5}".Length + 1;
+
+    // The first cell is padding. Reserve the rest of the column even for ligatures
+    // that report a single cell but can extend into the next one.
+    private int LastGlyphX => Viewport.Width - (COLUMN_WIDTH - 1);
 
     /// <inheritdoc/>
     protected override bool OnDrawingContent (DrawContext? context)
@@ -777,7 +781,7 @@ public class CharMap : View, IDesignable, IValue<Rune>
         {
             x = firstColumnX + hexDigit * COLUMN_WIDTH;
 
-            if (x <= RowLabelWidth - 2)
+            if (x <= RowLabelWidth - 2 || x + 1 > LastGlyphX)
             {
                 continue;
             }
@@ -838,7 +842,7 @@ public class CharMap : View, IDesignable, IValue<Rune>
             {
                 x = firstColumnX + COLUMN_WIDTH * col + 1;
 
-                if (x < RowLabelWidth || x > Viewport.Width - 1)
+                if (x < RowLabelWidth || x > LastGlyphX)
                 {
                     continue;
                 }
