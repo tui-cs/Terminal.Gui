@@ -231,4 +231,68 @@ public class CharMapTests : TestDriverBase
 
         charMap.Dispose ();
     }
+
+    // Claude Code - Claude Opus 5.6
+    [Theory]
+    [InlineData (0x00, '\u2400')]
+    [InlineData (0x09, '\u2409')]
+    [InlineData (0x0A, '\u240A')]
+    [InlineData (0x0D, '\u240D')]
+    [InlineData (0x0F, '\u240F')]
+    [InlineData (0x1F, '\u241F')]
+    [InlineData (0x41, 'A')]
+    public void GetDetailsTitle_Uses_Printable_Glyph (int codePoint, char glyph)
+    {
+        Assert.Equal ($"Some Name - {glyph} U+{codePoint:x5}", CharMap.GetDetailsTitle ("SOME NAME", codePoint));
+    }
+
+    // Claude Code - Claude Opus 5.6
+    [Theory]
+    [InlineData (0x00, UnicodeCategory.Control)]
+    [InlineData (0x41, UnicodeCategory.UppercaseLetter)]
+    [InlineData (0x35, UnicodeCategory.DecimalDigitNumber)]
+    [InlineData (0x300, UnicodeCategory.NonSpacingMark)]
+    [InlineData (0x1F600, UnicodeCategory.OtherSymbol)]
+    public void GetDetailsCategory_Returns_Category_Of_CodePoint (int codePoint, UnicodeCategory expected)
+    {
+        Assert.Equal (expected, CharMap.GetDetailsCategory (codePoint));
+    }
+
+    // Claude Code - Claude Opus 5.6
+    [Theory]
+    [InlineData (null)]
+    [InlineData ("")]
+    public void GetDetailsTitle_Omits_Separator_When_Name_Is_Missing (string? name)
+    {
+        Assert.Equal ("A U+00041", CharMap.GetDetailsTitle (name, 0x41));
+    }
+
+    // Claude Code - Claude Opus 5.6
+    [Fact]
+    public void GetDetailsTitle_Is_Not_Truncated_In_Border_For_Any_Control_Character ()
+    {
+        IEnumerable<int> controls = Enumerable.Range (0, 0xA0).Where (cp => Rune.IsControl (new Rune (cp)));
+
+        foreach (int codePoint in controls)
+        {
+            IDriver driver = CreateTestDriver (40, 3);
+            driver.Clip = new Region (driver.Screen);
+
+            using View view = new ()
+            {
+                Driver = driver,
+                Width = 40,
+                Height = 3,
+                BorderStyle = LineStyle.Single,
+                Title = CharMap.GetDetailsTitle ("NAME", codePoint)
+            };
+
+            view.BeginInit ();
+            view.EndInit ();
+            view.Layout ();
+            view.Draw ();
+
+            Assert.Contains ($"┤Name - {new Rune (codePoint).MakePrintable ()} U+{codePoint:x5}├", driver.ToString ());
+        }
+    }
 }
