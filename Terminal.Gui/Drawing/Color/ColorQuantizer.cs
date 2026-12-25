@@ -63,7 +63,7 @@ public class ColorQuantizer
         SetPalette (PaletteBuildingAlgorithm.BuildPalette (allColors, MaxColors));
     }
 
-    private void SetPalette (List<Color> palette)
+    internal void SetPalette (List<Color> palette)
     {
         _nearestColorCache.Clear ();
         Palette = palette;

@@ -43,6 +43,19 @@ public class SixelEncoder
     /// </summary>
     public ColorQuantizer Quantizer { get; set; } = new ();
 
+    // Each render needs its own palette and lookup cache.
+    internal SixelEncoder CopySettings () =>
+        new ()
+        {
+            AvoidBottomScroll = AvoidBottomScroll,
+            Quantizer = new ColorQuantizer
+            {
+                MaxColors = Quantizer.MaxColors,
+                DistanceAlgorithm = Quantizer.DistanceAlgorithm,
+                PaletteBuildingAlgorithm = Quantizer.PaletteBuildingAlgorithm
+            }
+        };
+
     /// <summary>
     ///     Gets or sets a value indicating whether to avoid bottom scroll.
     ///     When <see langword="true"/> and height is grater than PIXEL_HIGH (6), the encoder will subtract one sixel band

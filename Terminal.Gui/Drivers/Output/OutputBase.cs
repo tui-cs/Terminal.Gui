@@ -393,10 +393,13 @@ public abstract class OutputBase
             ClearKittyRasterBlankCells (buffer, ref dirtyState);
         }
 
-        // Raster images must be written before dirty cells so later text draws above them.
+        // Ordinary images precede text. Composites and overlays follow it.
+        IReadOnlyList<RasterImageCommand> images = buffer.GetRasterImages ();
+        IReadOnlyList<RasterImageCommand> frame = UseKittyGraphics || IsLegacyConsole ? images : SixelCompositor.Compose (images, buffer.Contents);
+
         if (!IsLegacyConsole)
         {
-            RenderRasterImages (buffer, renderAfterText: false);
+            RenderRasterImages (buffer, images, frame, renderAfterText: false);
         }
 
         // Process each row
@@ -559,7 +562,18 @@ public abstract class OutputBase
             return;
         }
 
-        RenderRasterImages (buffer, renderAfterText: true);
+        if (!UseKittyGraphics && images.Count > 0)
+        {
+            foreach (Point point in GetCoveredGlyphs (buffer, images, snapshot: false))
+            {
+                if (SetCursorPositionImpl (point.X, point.Y))
+                {
+                    WriteTransparentBlankCell ();
+                }
+            }
+        }
+
+        RenderRasterImages (buffer, images, frame, renderAfterText: true);
 
         // Render queued sixel images
         foreach (SixelToRender s in GetSixels ())
@@ -1020,7 +1034,9 @@ public abstract class OutputBase
 
         StringBuilder ansiOutput = new ();
         IReadOnlyList<Rectangle> rasterCellRectangles = GetRasterCellRectangles (buffer, excludeSixelOverlays: !UseKittyGraphics, isSnapshot: true);
-        bool wroteRasterImages = AppendRasterImageAnsi (buffer, ansiOutput, renderAfterText: false);
+        IReadOnlyList<RasterImageCommand> images = buffer.GetRasterImages ();
+        IReadOnlyList<RasterImageCommand> frame = UseKittyGraphics ? images : SixelCompositor.Compose (images, buffer.Contents);
+        bool wroteRasterImages = AppendRasterImageAnsi (frame, ansiOutput, renderAfterText: false);
 
         if (wroteRasterImages)
         {
@@ -1045,7 +1061,18 @@ public abstract class OutputBase
             BuildAnsiForRegion (buffer, 0, buffer.Rows, 0, buffer.Cols, ansiOutput, ref lastAttr);
         }
 
-        AppendRasterImageAnsi (buffer, ansiOutput, renderAfterText: true);
+        if (!UseKittyGraphics && images.Count > 0)
+        {
+            foreach (Point point in GetCoveredGlyphs (buffer, images, snapshot: true))
+            {
+                ansiOutput.Append (EscSeqUtils.CSI_SetCursorPosition (point.Y + 1, point.X + 1));
+                EscSeqUtils.CSI_AppendResetForegroundColor (ansiOutput);
+                EscSeqUtils.CSI_AppendResetBackgroundColor (ansiOutput);
+                ansiOutput.Append (' ');
+            }
+        }
+
+        AppendRasterImageAnsi (frame, ansiOutput, renderAfterText: true);
 
         return ansiOutput.ToString ();
     }
@@ -1163,6 +1190,66 @@ public abstract class OutputBase
         }
     }
 
+    // Some terminals keep their text layer above even a later Sixel. Clear only
+    // glyphs obscured by the overlay itself, never by the underlying image.
+    private static IEnumerable<Point> GetCoveredGlyphs (IOutputBuffer buffer, IReadOnlyList<RasterImageCommand> images, bool snapshot)
+    {
+        if (buffer.Contents is not { } contents)
+        {
+            yield break;
+        }
+
+        Rectangle screen = new (0, 0, buffer.Cols, buffer.Rows);
+        foreach (RasterImageCommand overlay in images)
+        {
+            if (!overlay.RenderAfterText || !(snapshot || overlay.IsDirty || overlay.AlwaysRender)
+                || overlay.SixelCellPixelSize is not { Width: > 0, Height: > 0 } cell || overlay.Pixels is not { } pixels)
+            {
+                continue;
+            }
+
+            foreach (Rectangle part in GetVisibleRasterCellRectangles (overlay))
+            {
+                Rectangle visible = Rectangle.Intersect (screen, part);
+                for (int row = visible.Top; row < visible.Bottom; row++)
+                {
+                    for (int col = visible.Left; col < visible.Right; col++)
+                    {
+                        if (IsBlankCell (contents [row, col]))
+                        {
+                            continue;
+                        }
+
+                        int left = (col - overlay.DestinationCells.Left) * cell.Width;
+                        int top = (row - overlay.DestinationCells.Top) * cell.Height;
+                        if (IsOpaque (pixels, left, top, cell))
+                        {
+                            yield return new Point (col, row);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private static bool IsOpaque (Color [,] pixels, int left, int top, Size cell)
+    {
+        int right = Math.Min (left + cell.Width, pixels.GetLength (0));
+        int bottom = Math.Min (top + cell.Height, pixels.GetLength (1));
+        for (int x = left; x < right; x++)
+        {
+            for (int y = top; y < bottom; y++)
+            {
+                if (pixels [x, y].A != 255)
+                {
+                    return false;
+                }
+            }
+        }
+
+        return left < right && top < bottom;
+    }
+
     private void WriteTransparentBlankCell ()
     {
         StringBuilder output = new ();
@@ -1228,7 +1315,7 @@ public abstract class OutputBase
     // terminal-composited image show through. A blank cell carrying an opaque background (e.g. a
     // View's shadow, or a colored fill) is intended overlay content and must be emitted so it paints
     // over the image (Sixel) or appears above the z=-1 placement (Kitty). See issue #5502.
-    private static bool IsRasterOwnedBlankCell (Cell cell) =>
+    internal static bool IsRasterOwnedBlankCell (Cell cell) =>
         IsBlankCell (cell) && (cell.Attribute is not { } attribute || attribute.Background.A == 0);
 
     // Retire Kitty placements when an image disappears or changes placement mode.
@@ -1315,16 +1402,24 @@ public abstract class OutputBase
             ? KittyGraphicsEncoder.GetImageId (commandId)
             : KittyGraphicsEncoder.GetImageId ($"{commandId}#{rectIndex}");
 
-    private void RenderRasterImages (IOutputBuffer buffer, bool renderAfterText)
+    private void RenderRasterImages (IOutputBuffer buffer,
+                                     IReadOnlyList<RasterImageCommand> images,
+                                     IReadOnlyList<RasterImageCommand> frame,
+                                     bool renderAfterText)
     {
-        foreach (RasterImageCommand command in buffer.GetRasterImages ())
+        for (var i = 0; i < frame.Count; i++)
         {
+            RasterImageCommand command = frame [i];
+
             if (command.RenderAfterText != renderAfterText)
             {
                 continue;
             }
 
-            if (!command.IsDirty && !command.AlwaysRender)
+            // Repaint the original image once after the last overlay leaves it.
+            bool composited = !ReferenceEquals (command.Pixels, images [i].Pixels);
+
+            if (!command.IsDirty && !command.AlwaysRender && !composited && !images [i].WasComposited)
             {
                 continue;
             }
@@ -1405,7 +1500,8 @@ public abstract class OutputBase
                 _placedKittyGeometry [command.Id!] = visibleRects;
             }
 
-            command.IsDirty = false;
+            images [i].WasComposited = composited;
+            images [i].IsDirty = false;
         }
     }
 
@@ -1479,14 +1575,7 @@ public abstract class OutputBase
             int placementId = index + 1;
             SetCursorPositionImpl (visibleCells.X, visibleCells.Y);
 
-            WriteEncodedString (KittyGraphicsEncoder.EncodePut (imageId,
-                                                                      placementId,
-                                                                      srcSub.X,
-                                                                      srcSub.Y,
-                                                                      srcSub.Width,
-                                                                      srcSub.Height,
-                                                                      visibleCells.Width,
-                                                                      visibleCells.Height));
+            WriteEncodedString (KittyGraphicsEncoder.EncodePut (imageId, placementId, srcSub, visibleCells.Size, command.RenderAfterText));
             placementIds.Add (placementId);
             index++;
         }
@@ -1576,11 +1665,11 @@ public abstract class OutputBase
         return cropped;
     }
 
-    private bool AppendRasterImageAnsi (IOutputBuffer buffer, StringBuilder output, bool renderAfterText)
+    private bool AppendRasterImageAnsi (IReadOnlyList<RasterImageCommand> frame, StringBuilder output, bool renderAfterText)
     {
         bool wroteRasterImages = false;
 
-        foreach (RasterImageCommand command in buffer.GetRasterImages ())
+        foreach (RasterImageCommand command in frame)
         {
             if (command.RenderAfterText != renderAfterText)
             {
@@ -1630,6 +1719,12 @@ public abstract class OutputBase
 
     private static string GetRasterImageKittyData (RasterImageCommand command, Rectangle visibleCells, Color [,] pixels, int imageId)
     {
+        // Equal z values leave placement order dependent on the terminal and image IDs.
+        if (command.RenderAfterText)
+        {
+            return KittyGraphicsEncoder.EncodeOverlay (pixels, command.KittyNativeCellPixelSize is null ? visibleCells.Size : null, imageId);
+        }
+
         // The pre-encoded payload carries the base image id and covers the whole destination, so it
         // only applies to fragment 0 rendered un-clipped.
         if (command.EncodedKitty is { } encodedKitty
