@@ -25,6 +25,33 @@ namespace Terminal.Gui.Views;
 /// </remarks>
 public partial class ImageView : View, IDesignable
 {
+    /// <summary>
+    ///     Gets or initializes whether this view draws native-size raster frames over its SuperView's content.
+    /// </summary>
+    /// <remarks>
+    ///     To animate, assign <see cref="Image"/> on the UI thread after each update, even when reusing the
+    ///     same array. Assign <see langword="null"/> to clear the overlay. Overlay views pass mouse input
+    ///     through and do not take focus. Pixels align to the bottom left of the viewport. Overlay mode
+    ///     skips scaling, zoom, background rendering and cell fallback.
+    /// </remarks>
+    public bool IsRasterOverlay
+    {
+        get;
+        init
+        {
+            field = value;
+
+            if (!value)
+            {
+                return;
+            }
+
+            CanFocus = false;
+            MousePositionTracking = false;
+            ViewportSettings |= ViewportSettingsFlags.Transparent | ViewportSettingsFlags.TransparentMouse;
+        }
+    }
+
     private const double MAX_ZOOM_LEVEL = 64d;
     private const double FIT_ZOOM_LEVEL = 1d;
     private const double ZOOM_FACTOR = 1.25d;
@@ -130,6 +157,7 @@ public partial class ImageView : View, IDesignable
 
             if (_image is null)
             {
+                _overlayCrop = null;
                 InvalidateScaledImage (true);
                 App?.Driver?.GetOutputBuffer ().RemoveRasterImage (RasterImageId);
 
