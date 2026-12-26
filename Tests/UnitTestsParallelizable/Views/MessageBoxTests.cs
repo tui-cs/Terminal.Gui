@@ -9,30 +9,26 @@ public class MessageBoxTests
         app.Init (DriverRegistry.Names.ANSI);
 
         int? result = 999;
-        var iteration = 0;
+        var queried = false;
 
         void OnApplicationOnIteration (object? s, EventArgs<IApplication?> a)
         {
-            iteration++;
-
-            switch (iteration)
+            // Raised by the MessageBox's own nested run loop.
+            if (app.TopRunnableView is Dialog)
             {
-                case 1:
-                    result = MessageBox.Query (app, string.Empty, string.Empty, false, "btn0", "btn1");
-                    app.RequestStop ();
+                Assert.True (app.Keyboard.RaiseKeyDownEvent (Key.Esc));
 
-                    break;
-
-                case 2:
-                    app.Keyboard.RaiseKeyDownEvent (Key.Esc);
-
-                    break;
-
-                default:
-                    Assert.Fail ();
-
-                    break;
+                return;
             }
+
+            if (queried)
+            {
+                return;
+            }
+
+            queried = true;
+            result = MessageBox.Query (app, string.Empty, string.Empty, false, "btn0", "btn1");
+            app.RequestStop ();
         }
 
         try

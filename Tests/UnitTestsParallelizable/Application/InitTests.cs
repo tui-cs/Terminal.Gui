@@ -94,26 +94,16 @@ public class InitTests (ITestOutputHelper output)
     {
         using (TestLogging.Verbose (_output))
         {
-            PlatformKeyBinding original = Application.DefaultKeyBindings! [Command.Quit];
+            // DefaultKeyBindings is shared by the whole process, so compare identity instead of changing it:
+            // changing it here would give other apps created in parallel the wrong keys.
+            Dictionary<Command, PlatformKeyBinding>? bindings = Application.DefaultKeyBindings;
+            PlatformKeyBinding quit = bindings! [Command.Quit];
 
-            try
-            {
-                IApplication app = Application.Create ();
+            using IApplication app = Application.Create ();
+            app.Init (DriverRegistry.Names.ANSI);
 
-                // Set via static DefaultKeyBindings (modern API)
-                Application.DefaultKeyBindings [Command.Quit] = Bind.All (Key.Q);
-                Assert.Equal (Key.Q, Application.GetDefaultKey (Command.Quit));
-
-                app.Init (DriverRegistry.Names.ANSI);
-
-                Assert.Equal (Key.Q, Application.GetDefaultKey (Command.Quit));
-
-                app.Dispose ();
-            }
-            finally
-            {
-                Application.DefaultKeyBindings [Command.Quit] = original;
-            }
+            Assert.Same (bindings, Application.DefaultKeyBindings);
+            Assert.Same (quit, Application.DefaultKeyBindings! [Command.Quit]);
         }
     }
 
@@ -168,33 +158,15 @@ public class InitTests (ITestOutputHelper output)
             app = Application.Create ();
             app.Init (DriverRegistry.Names.ANSI);
 
-            // Save static DefaultKeyBindings entries before mutation
-            PlatformKeyBinding origPrevTabGroup = Application.DefaultKeyBindings! [Command.PreviousTabGroup];
-            PlatformKeyBinding origNextTabGroup = Application.DefaultKeyBindings! [Command.NextTabGroup];
-            PlatformKeyBinding origQuit = Application.DefaultKeyBindings! [Command.Quit];
+            app.StopAfterFirstIteration = true;
+            app.Keyboard.KeyBindings.Add (Key.D, Command.Cancel);
 
-            try
-            {
-                app.StopAfterFirstIteration = true;
-                Application.DefaultKeyBindings! [Command.PreviousTabGroup] = Bind.All (Key.A);
-                Application.DefaultKeyBindings! [Command.NextTabGroup] = Bind.All (Key.B);
-                Application.DefaultKeyBindings! [Command.Quit] = Bind.All (Key.C);
-                app.Keyboard.KeyBindings.Add (Key.D, Command.Cancel);
+            app.Mouse.CachedViewsUnderMouse.Clear ();
+            app.Mouse.LastMousePosition = new Point (1, 1);
 
-                app.Mouse.CachedViewsUnderMouse.Clear ();
-                app.Mouse.LastMousePosition = new Point (1, 1);
-
-                // Dispose and check reset
-                app.Dispose ();
-                CheckReset (app);
-            }
-            finally
-            {
-                // Restore static DefaultKeyBindings to avoid polluting other parallel tests
-                Application.DefaultKeyBindings! [Command.PreviousTabGroup] = origPrevTabGroup;
-                Application.DefaultKeyBindings! [Command.NextTabGroup] = origNextTabGroup;
-                Application.DefaultKeyBindings! [Command.Quit] = origQuit;
-            }
+            // Dispose and check reset
+            app.Dispose ();
+            CheckReset (app);
         }
 
         return;
