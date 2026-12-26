@@ -2,7 +2,9 @@ name: Build and publish v2 API docs
 
 on:
   push:
-    branches: [develop]
+    # Pushes to develop only validate that the docs build. The site is deployed from main,
+    # so the published docs match the latest release.
+    branches: [main, develop]
   workflow_dispatch:
     inputs:
       regenerate-views:
@@ -120,18 +122,18 @@ jobs:
         git push
 
     - name: Setup Pages
-      if: github.event_name == 'push' && github.ref_name == 'develop'
+      if: github.event_name == 'push' && github.ref_name == 'main'
       uses: actions/configure-pages@v6
        
     - name: Upload artifact
-      if: github.event_name == 'push' && github.ref_name == 'develop'
+      if: github.event_name == 'push' && github.ref_name == 'main'
       uses: actions/upload-pages-artifact@v5
       with:
         path: docfx/_site
 
   deploy:
     name: Deploy v2 API docs to github-pages ${{ github.ref_name }}
-    if: github.event_name == 'push' && github.ref_name == 'develop'
+    if: github.event_name == 'push' && github.ref_name == 'main'
     needs: build
     environment:
       name: github-pages
