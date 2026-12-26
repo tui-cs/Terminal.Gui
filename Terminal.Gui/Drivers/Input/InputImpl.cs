@@ -57,7 +57,8 @@ public abstract class InputImpl<TInputRecord> : IInput<TInputRecord>
 
             do
             {
-                while (Peek ())
+                // Check for cancellation before every read: a source whose Peek stays true must not keep the loop alive.
+                while (!effectiveToken.IsCancellationRequested && Peek ())
                 {
                     //Logging.Trace($"Read...");
                     IEnumerable<TInputRecord> records = Read ();
@@ -99,6 +100,12 @@ public abstract class InputImpl<TInputRecord> : IInput<TInputRecord>
     /// </summary>
     /// <returns></returns>
     public abstract IEnumerable<TInputRecord> Read ();
+
+    /// <summary>
+    ///     INTERNAL: Wakes the input thread if it is blocked in <see cref="Read"/>, so that <see cref="Run"/> can observe
+    ///     cancellation. Called from the thread that is stopping the input loop, possibly more than once.
+    /// </summary>
+    internal virtual void CancelPendingRead () { }
 
     /// <inheritdoc/>
     public virtual void Dispose () { }
