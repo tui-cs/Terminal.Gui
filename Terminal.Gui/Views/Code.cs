@@ -13,6 +13,31 @@ public class Code : View, IDesignable
         Width = Dim.Auto (DimAutoStyle.Content);
         Height = Dim.Auto (DimAutoStyle.Content);
         ViewportSettings |= ViewportSettingsFlags.HasHorizontalScrollBar | ViewportSettingsFlags.HasVerticalScrollBar;
+
+        AddCommand (Command.ScrollUp, () => ScrollVertical (-1));
+        AddCommand (Command.ScrollDown, () => ScrollVertical (1));
+        AddCommand (Command.ScrollLeft, () => ScrollHorizontal (-1));
+        AddCommand (Command.ScrollRight, () => ScrollHorizontal (1));
+
+        // This is a read-only view with no cursor, so navigation commands scroll the content.
+        // The Viewport setter clamps to the content, so scrolling by the content size reaches the edge.
+        AddCommand (Command.Up, () => ScrollVertical (-1));
+        AddCommand (Command.Down, () => ScrollVertical (1));
+        AddCommand (Command.Left, () => ScrollHorizontal (-1));
+        AddCommand (Command.Right, () => ScrollHorizontal (1));
+        AddCommand (Command.PageUp, () => ScrollVertical (-Math.Max (Viewport.Height - 1, 1)));
+        AddCommand (Command.PageDown, () => ScrollVertical (Math.Max (Viewport.Height - 1, 1)));
+        AddCommand (Command.LeftStart, () => ScrollHorizontal (-GetContentWidth ()));
+        AddCommand (Command.RightEnd, () => ScrollHorizontal (GetContentWidth ()));
+        AddCommand (Command.Start, () => ScrollVertical (-GetContentHeight ()));
+        AddCommand (Command.End, () => ScrollVertical (GetContentHeight ()));
+
+        ApplyKeyBindings (DefaultKeyBindings);
+
+        MouseBindings.ReplaceCommands (MouseFlags.WheeledUp, Command.ScrollUp);
+        MouseBindings.ReplaceCommands (MouseFlags.WheeledDown, Command.ScrollDown);
+        MouseBindings.ReplaceCommands (MouseFlags.WheeledLeft, Command.ScrollLeft);
+        MouseBindings.ReplaceCommands (MouseFlags.WheeledRight, Command.ScrollRight);
     }
 
     /// <summary>Gets or sets the source text to render.</summary>
