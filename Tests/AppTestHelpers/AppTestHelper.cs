@@ -343,7 +343,7 @@ public partial class AppTestHelper : IDisposable
         CancellationTokenSource ctsActionCompleted = new ();
         Exception? actionException = null;
 
-        App?.Invoke (app =>
+        bool invoked = TryInvoke (app =>
         {
             try
             {
@@ -360,6 +360,13 @@ public partial class AppTestHelper : IDisposable
                 _ansiInput.ExternalCancellationTokenSource?.Cancel ();
             }
         });
+
+        if (!invoked)
+        {
+            Logging.Warning ("WaitIteration called while the application was shutting down");
+
+            return this;
+        }
 
         // Blocks until either the action completes, the run stops, or the timeout/hard-stop token is cancelled.
         WaitHandle [] waitHandles =
@@ -378,6 +385,32 @@ public partial class AppTestHelper : IDisposable
 
         // Logging.Trace ($"Return from WaitIteration");
         return this;
+    }
+
+    /// <summary>
+    ///     Queues <paramref name="action"/> on the main loop, tolerating an application that is shutting down.
+    /// </summary>
+    /// <remarks>
+    ///     The run task can dispose the application after <see cref="WaitIteration"/> has checked that it is still
+    ///     running, in which case <see cref="IApplication.Invoke(Action{IApplication})"/> throws. The exception is
+    ///     only suppressed when the helper is stopping; otherwise it is a genuine error and propagates.
+    /// </remarks>
+    /// <param name="action">The action to run on the main loop.</param>
+    /// <returns><see langword="false"/> if the application had already shut down; otherwise <see langword="true"/>.</returns>
+    internal bool TryInvoke (Action<IApplication> action)
+    {
+        try
+        {
+            App?.Invoke (action);
+
+            return true;
+        }
+        catch (NotInitializedException) when (Finished
+                                              || _runCancellationTokenSource.IsCancellationRequested
+                                              || _ansiInput.ExternalCancellationTokenSource is null or { IsCancellationRequested: true })
+        {
+            return false;
+        }
     }
 
     public AppTestHelper WaitUntil (Func<bool> condition)
