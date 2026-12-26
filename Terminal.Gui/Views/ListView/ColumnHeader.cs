@@ -100,6 +100,12 @@ public partial class ListView
         public int Width { get; set; }
 
         /// <summary>Gets or sets the property name read from non-string items.</summary>
+        /// <remarks>
+        ///     The property is found by name at run time. When an app is trimmed or published with Native AOT, the public
+        ///     properties of the item type passed to <see cref="ListWrapper{T}"/> or <see cref="SetSource{T}"/> are preserved.
+        ///     To read a property declared only on a derived item type, preserve it explicitly, for example with
+        ///     <see cref="System.Diagnostics.CodeAnalysis.DynamicDependencyAttribute"/>.
+        /// </remarks>
         public string? MemberName { get; set; }
 
         /// <summary>Gets or sets the type used when formatting <see cref="MemberName"/> or a string cell.</summary>
