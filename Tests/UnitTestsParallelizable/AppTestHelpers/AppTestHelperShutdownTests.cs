@@ -21,4 +21,28 @@ public class AppTestHelperShutdownTests
 
         Assert.Null (ex);
     }
+
+    // Claude Code - claude-opus-5-6
+    /// <summary>
+    ///     Regression for #5585: the run task can dispose the application after WaitIteration has checked
+    ///     that it is still running, so queueing the action must not throw.
+    /// </summary>
+    [Fact]
+    public void TryInvoke_WhenHelperHasStopped_ReturnsFalse ()
+    {
+        using AppTestHelper helper = new (DriverRegistry.Names.DOTNET);
+        helper.Stop ();
+
+        Assert.False (helper.TryInvoke (_ => { }));
+    }
+
+    // Claude Code - claude-opus-5-6
+    [Fact]
+    public void TryInvoke_WhenApplicationIsDisposedButHelperIsNotStopping_Throws ()
+    {
+        using AppTestHelper helper = new (DriverRegistry.Names.DOTNET);
+        helper.App!.Dispose ();
+
+        Assert.Throws<NotInitializedException> (() => helper.TryInvoke (_ => { }));
+    }
 }
