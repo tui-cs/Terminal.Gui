@@ -179,6 +179,15 @@ public class Tabs : View, IValue<View?>, IDesignable
             UpdateScrollButtonPositions ();
             UpdateTabOffsets ();
             UpdateZOrder ();
+
+            // The scroll offset was for the length of the previous side.
+            ScrollOffset = 0;
+
+            if (_value is { })
+            {
+                EnsureTabVisible (_value);
+            }
+
             SetNeedsLayout ();
         }
     }

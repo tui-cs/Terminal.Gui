@@ -177,7 +177,7 @@ public partial class View // Drawing APIs
             if (SubViewNeedsDraw && !redrawCleanBorder)
             {
                 Trace.Draw (this.ToIdentifyingString (), "SubViews");
-                DoDrawSubViews (context);
+                DrawSubViewsClipped (context);
             }
 
             // Add the ClearViewport rect to the shared context AFTER SubViews have drawn.
@@ -236,6 +236,32 @@ public partial class View // Drawing APIs
         // When DoDrawComplete returns, Driver.Clip has been updated to exclude this view's area.
         // The next view drawn (earlier in Z-order, typically a peer view or the SuperView) will see
         // a clip with "holes" where this view (and any SubViews drawn before it) are located.
+    }
+
+    /// <summary>
+    ///     Draws the SubViews, reporting only the part of them that is visible to <paramref name="context"/>.
+    /// </summary>
+    /// <remarks>
+    ///     SubViews report their entire Frame as drawn, even where the clip hides it. If a SubView is larger than this
+    ///     view's Viewport, the hidden part would cover this view's adornments and views next to it, and
+    ///     <see cref="DoDrawComplete"/> would then prevent the views behind from drawing there.
+    /// </remarks>
+    /// <param name="context">The shared draw context.</param>
+    private void DrawSubViewsClipped (DrawContext context)
+    {
+        if (GetClip () is not { } clip || InternalSubViews.All (v => !v.Visible || Viewport.Contains (v.Frame)))
+        {
+            DoDrawSubViews (context);
+
+            return;
+        }
+
+        // Get the bounds first; drawing the SubViews removes their areas from the clip.
+        Rectangle visible = clip.GetBounds ();
+        DrawContext subViewsContext = new ();
+        DoDrawSubViews (subViewsContext);
+        subViewsContext.ClipDrawnRegion (visible);
+        context.AddDrawnRegion (subViewsContext.GetDrawnRegion ());
     }
 
     /// <summary>
