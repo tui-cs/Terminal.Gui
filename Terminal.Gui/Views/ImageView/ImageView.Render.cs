@@ -50,7 +50,7 @@ public partial class ImageView
         }
 
         _scaledImageRenderKey = null;
-        SetRenderingOverlayVisible (UseBackgroundRendering && _image is { });
+        SetRenderingOverlayVisible (!IsRasterOverlay && UseBackgroundRendering && _image is { });
         SetNeedsDraw ();
     }
 
