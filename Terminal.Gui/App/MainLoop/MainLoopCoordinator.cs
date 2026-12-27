@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using Stopwatch = System.Diagnostics.Stopwatch;
 using Terminal.Gui.Tracing;
 
 namespace Terminal.Gui.App;
@@ -53,6 +54,14 @@ internal class MainLoopCoordinator<TInputRecord> : IMainLoopCoordinator, IInline
     private DriverImpl? _driver;
 
     private bool _stopCalled;
+
+    // How often Stop wakes a pending read while it waits for the input thread to exit.
+    private const int INPUT_WAKE_INTERVAL_MS = 50;
+
+    /// <summary>
+    ///     INTERNAL: Gets or sets how long <see cref="Stop"/> waits for the input thread before abandoning it.
+    /// </summary>
+    internal TimeSpan InputStopTimeout { get; set; } = TimeSpan.FromSeconds (5);
 
     /// <summary>
     ///     Starts the input loop thread in separate task (returning immediately).
@@ -173,8 +182,36 @@ internal class MainLoopCoordinator<TInputRecord> : IMainLoopCoordinator, IInline
             _output?.Dispose ();
         }
 
-        // Wait for input infinite loop to exit
-        _inputTask?.Wait ();
+        WaitForInputTask ();
+    }
+
+    /// <summary>
+    ///     Waits for the input loop to exit, repeatedly waking a pending read.
+    /// </summary>
+    /// <remarks>
+    ///     A single wake is not enough: if the input thread is between Peek and Read, there is no pending read to cancel.
+    ///     The read that follows can then block until the user provides more input.
+    /// </remarks>
+    private void WaitForInputTask ()
+    {
+        if (_inputTask is null)
+        {
+            return;
+        }
+
+        long started = Stopwatch.GetTimestamp ();
+
+        while (!_inputTask.Wait (INPUT_WAKE_INTERVAL_MS))
+        {
+            if (Stopwatch.GetElapsedTime (started) >= InputStopTimeout)
+            {
+                Logging.Warning ($"Input loop did not exit within {InputStopTimeout.TotalSeconds}s. Abandoning it.");
+
+                return;
+            }
+
+            (_input as InputImpl<TInputRecord>)?.CancelPendingRead ();
+        }
     }
 
     private void BootMainLoop (IApplication? app)
