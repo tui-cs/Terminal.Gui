@@ -10,6 +10,44 @@ namespace ViewsTests;
 /// </summary>
 public class CharMapTests : TestDriverBase
 {
+    [Theory]
+    [InlineData (0xFD50)]
+    [InlineData (0x4E00)]
+    [RequiresUnreferencedCode ("AOT")]
+    [RequiresDynamicCode ("AOT")]
+    public void Draw_SkipsPartialColumnBeforeVerticalScrollBar (int rowStart)
+    {
+        IDriver driver = CreateTestDriver (80, 25);
+        driver.Clip = new Region (driver.Screen);
+        using CharMap map = new ();
+        map.Driver = driver;
+        map.Width = 41;
+        map.Height = 10;
+        map.BeginInit ();
+        map.EndInit ();
+        map.LayoutSubViews ();
+        // The map omits the UTF-16 surrogate rows.
+        int visibleRow = (rowStart >= 0xE000 ? rowStart - 0x800 : rowStart) / 16;
+        map.Viewport = map.Viewport with { Y = visibleRow };
+        map.Draw ();
+
+        Assert.True (map.VerticalScrollBar.Visible);
+        Assert.Equal (40, map.Viewport.Width);
+        Assert.Equal ("9", driver.Contents! [0, 36].Grapheme);
+        Assert.Equal (" ", driver.Contents [0, 39].Grapheme);
+        Assert.Equal (new Rune (rowStart + 9).ToString (), driver.Contents! [1, 36].Grapheme);
+        Assert.Equal (" ", driver.Contents [1, 39].Grapheme);
+
+        map.SelectedCodePoint = rowStart + 9;
+        map.NewKeyDownEvent (Key.CursorRight);
+        driver.Clip = new Region (driver.Screen);
+        map.Draw ();
+
+        Assert.Equal (1, map.Viewport.X);
+        Assert.Equal ("a", driver.Contents [0, 38].Grapheme);
+        Assert.Equal (new Rune (rowStart + 10).ToString (), driver.Contents [1, 38].Grapheme);
+    }
+
     // Codex - GPT-6.1
     [Theory]
     [InlineData (0xD7FF, 0xD800, 0xE000)]
@@ -230,5 +268,69 @@ public class CharMapTests : TestDriverBase
         Assert.Null (exception);
 
         charMap.Dispose ();
+    }
+
+    // Claude Code - Claude Opus 5.6
+    [Theory]
+    [InlineData (0x00, '\u2400')]
+    [InlineData (0x09, '\u2409')]
+    [InlineData (0x0A, '\u240A')]
+    [InlineData (0x0D, '\u240D')]
+    [InlineData (0x0F, '\u240F')]
+    [InlineData (0x1F, '\u241F')]
+    [InlineData (0x41, 'A')]
+    public void GetDetailsTitle_Uses_Printable_Glyph (int codePoint, char glyph)
+    {
+        Assert.Equal ($"Some Name - {glyph} U+{codePoint:x5}", CharMap.GetDetailsTitle ("SOME NAME", codePoint));
+    }
+
+    // Claude Code - Claude Opus 5.6
+    [Theory]
+    [InlineData (0x00, UnicodeCategory.Control)]
+    [InlineData (0x41, UnicodeCategory.UppercaseLetter)]
+    [InlineData (0x35, UnicodeCategory.DecimalDigitNumber)]
+    [InlineData (0x300, UnicodeCategory.NonSpacingMark)]
+    [InlineData (0x1F600, UnicodeCategory.OtherSymbol)]
+    public void GetDetailsCategory_Returns_Category_Of_CodePoint (int codePoint, UnicodeCategory expected)
+    {
+        Assert.Equal (expected, CharMap.GetDetailsCategory (codePoint));
+    }
+
+    // Claude Code - Claude Opus 5.6
+    [Theory]
+    [InlineData (null)]
+    [InlineData ("")]
+    public void GetDetailsTitle_Omits_Separator_When_Name_Is_Missing (string? name)
+    {
+        Assert.Equal ("A U+00041", CharMap.GetDetailsTitle (name, 0x41));
+    }
+
+    // Claude Code - Claude Opus 5.6
+    [Fact]
+    public void GetDetailsTitle_Is_Not_Truncated_In_Border_For_Any_Control_Character ()
+    {
+        IEnumerable<int> controls = Enumerable.Range (0, 0xA0).Where (cp => Rune.IsControl (new Rune (cp)));
+
+        foreach (int codePoint in controls)
+        {
+            IDriver driver = CreateTestDriver (40, 3);
+            driver.Clip = new Region (driver.Screen);
+
+            using View view = new ()
+            {
+                Driver = driver,
+                Width = 40,
+                Height = 3,
+                BorderStyle = LineStyle.Single,
+                Title = CharMap.GetDetailsTitle ("NAME", codePoint)
+            };
+
+            view.BeginInit ();
+            view.EndInit ();
+            view.Layout ();
+            view.Draw ();
+
+            Assert.Contains ($"┤Name - {new Rune (codePoint).MakePrintable ()} U+{codePoint:x5}├", driver.ToString ());
+        }
     }
 }

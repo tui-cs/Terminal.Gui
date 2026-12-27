@@ -45,7 +45,7 @@ public class KittyKeyboardProtocolDetector
         }
 
         Trace.Lifecycle (nameof (KittyKeyboardProtocolDetector), "Enable", $"Writing enable sequence for flags {flags}");
-        _driver?.WriteRaw (EscSeqUtils.CSI_EnableKittyKeyboardFlags (flags));
+        WriteFlags (EscSeqUtils.CSI_EnableKittyKeyboardFlags (flags), flags);
 
         Trace.Lifecycle (nameof (KittyKeyboardProtocolDetector), "Enable", "Running Detector again, to get reported flags...");
 
@@ -79,7 +79,19 @@ public class KittyKeyboardProtocolDetector
         }
 
         Trace.Lifecycle (nameof (KittyKeyboardProtocolDetector), "Disable", "Writing disable sequence");
-        _driver?.WriteRaw (EscSeqUtils.CSI_DisableKittyKeyboardFlags);
+        WriteFlags (EscSeqUtils.CSI_DisableKittyKeyboardFlags, KittyKeyboardFlags.None);
+    }
+
+    private void WriteFlags (string sequence, KittyKeyboardFlags flags)
+    {
+        if (_driver is DriverImpl driver)
+        {
+            driver.WriteKittyKeyboardFlags (sequence, flags);
+
+            return;
+        }
+
+        _driver?.WriteRaw (sequence);
     }
 
     /// <summary>

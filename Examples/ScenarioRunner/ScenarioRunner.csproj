@@ -16,6 +16,7 @@
         <PackageReference Include="System.CommandLine" />
     </ItemGroup>
     <ItemGroup>
+        <InternalsVisibleTo Include="IntegrationTests" />
         <ProjectReference Include="..\UICatalog\UICatalog.csproj" />
     </ItemGroup>
 </Project>

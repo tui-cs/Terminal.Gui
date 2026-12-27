@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.Diagnostics.CodeAnalysis;
 
 namespace Terminal.Gui.Views;
 
@@ -25,7 +26,7 @@ namespace Terminal.Gui.Views;
 ///         <c>IValue&lt;int?&gt;</c>.
 ///     </para>
 /// </remarks>
-public class ListView<T> : ListView, IValue<T>
+public class ListView<[DynamicallyAccessedMembers (DynamicallyAccessedMemberTypes.PublicProperties)] T> : ListView, IValue<T>
 {
     private ObservableCollection<T>? _typedSource;
 

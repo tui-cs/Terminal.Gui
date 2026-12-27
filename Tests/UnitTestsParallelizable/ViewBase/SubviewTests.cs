@@ -2,6 +2,24 @@ namespace ViewBaseTests.Hierarchy;
 
 public class SubViewTests
 {
+    // Codex - GPT-6
+    [Fact]
+    public void SuperViewChanged_PreservesPreviousViewOnAddAndRemove ()
+    {
+        using View super = new ();
+        using View sub = new ();
+        List<ValueChangedEventArgs<View?>> changes = [];
+        sub.SuperViewChanged += (_, e) => changes.Add (e);
+        super.Add (sub);
+        super.Remove (sub);
+
+        Assert.Equal (2, changes.Count);
+        Assert.Null (changes [0].OldValue);
+        Assert.Same (super, changes [0].NewValue);
+        Assert.Same (super, changes [1].OldValue);
+        Assert.Null (changes [1].NewValue);
+    }
+
     [Fact]
     public void SuperViewChanged_Raised_On_Add ()
     {
