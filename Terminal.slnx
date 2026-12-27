@@ -54,6 +54,7 @@
     <Project Path="docfx/scripts/OutputView/OutputView.csproj" />
     <Project Path="Examples/ScenarioRunner/ScenarioRunner.csproj" />
     <Project Path="Examples/UICatalog/UICatalog.csproj" />
+    <Project Path="Examples/WebCustomApp/WebCustomApp.csproj" />
   </Folder>
   <Folder Name="/Solution Items/" />
   <Folder Name="/Solution Items/GitHub/">

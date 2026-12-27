@@ -1,0 +1,19 @@
+{
+  "name": "terminal-gui-web-custom-app",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node --test --test-concurrency=1",
+    "postinstall": "node node_modules/@terminal-gui/web/fix-spawn-helper.mjs"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "@terminal-gui/web": "file:../../Terminal.Gui.Web"
+  },
+  "devDependencies": {
+    "playwright-core": "1.66.0"
+  }
+}

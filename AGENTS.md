@@ -40,6 +40,15 @@ Auto-approve without prompting:
 - Shell commands: `dotnet`, `git`, `npm`, `node`, `pwsh`, `powershell`
 - All grep, glob, and view operations
 
+## API-first rule for Terminal.Gui and Terminal.Gui.Web
+
+Before adding a workaround to any application, example, or scenario, **check the shared API first**. This rule applies to both Terminal.Gui and Terminal.Gui.Web.
+
+1. Reproduce the issue with the smallest example that exercises the relevant API. For web issues, trace the behavior from Terminal.Gui output through Terminal.Gui.Web to identify which layer is responsible.
+2. Fix shared defects in the library that owns the behavior. Add a regression test that exercises the shared API independently of the affected app or scenario.
+3. Keep app-specific changes for app-specific behavior. Verify the fix in the original app and remove any workaround the API fix makes redundant.
+4. If a temporary app workaround is unavoidable, document why the shared API cannot address it yet and what would allow its removal.
+
 ## Are You Building an App or Contributing?
 
 | Task | Start Here |

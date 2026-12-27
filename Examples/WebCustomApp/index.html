@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Session counter · Terminal.Gui</title>
+  <link rel="stylesheet" href="/terminal-gui.css">
+  <script type="module" src="/app.js"></script>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #f3f5ef; color: #172f2c; font: 1rem/1.5 system-ui, sans-serif; }
+    main { max-width: 62rem; margin: auto; padding: clamp(1rem, 5vw, 4rem); }
+    header, footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem; }
+    h1 { font-size: clamp(1.75rem, 5vw, 3rem); margin: .25rem 0; letter-spacing: -.04em; }
+    small, output { font: 600 .85rem monospace; color: #35665e; }
+    button { font: inherit; background: #155649; border: 0; border-radius: .5rem; padding: .6rem 1.2rem; color: white; cursor: pointer; }
+    button:disabled { opacity: .6; cursor: wait; }
+    .frame { height: clamp(15rem, 48dvh, 30rem); padding: 1rem; margin: 1.5rem 0; background: #121b22; border-radius: .8rem; overflow: hidden; }
+    #counter { height: 100%; }
+    footer { font-size: .9rem; }
+    kbd { border: 1px solid #b9c9bd; padding: .1rem .25rem; border-radius: .25rem; }
+  </style>
+</head>
+<body>
+  <main>
+    <small>TERMINAL.GUI / WEB</small>
+    <header>
+      <h1>Session counter</h1>
+      <button disabled>Connecting…</button>
+    </header>
+    <div class="frame"><div id="counter" aria-label="Interactive counter"></div></div>
+    <footer>
+      <span>Use <kbd>Tab</kbd> to switch buttons and <kbd>Space</kbd> to activate.</span>
+      <output>Connecting…</output>
+    </footer>
+  </main>
+</body>
+</html>
