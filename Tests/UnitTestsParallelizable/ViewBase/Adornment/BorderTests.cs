@@ -1,3 +1,4 @@
+using System.Text;
 using UnitTests;
 
 namespace ViewBaseTests.Adornments;
@@ -154,4 +155,78 @@ public class BorderTests : TestDriverBase
         border.Parent.Margin.Thickness = new Thickness (1);
         Assert.Equal (new Rectangle (1, 1, 28, 38), border.GetFrame ());
     }
+
+    // Claude Code - Opus 5.6
+    [Theory]
+
+    // The specifier is not followed by a valid hotkey, so it is drawn and needs its own column.
+    [InlineData ("Name - _ U+0005f", "Name - _ U+0005f")]
+    [InlineData ("Trailing_", "Trailing_")]
+    [InlineData ("_", "_")]
+
+    // The specifier marks a hotkey, so it is not drawn.
+    [InlineData ("_File", "File")]
+    [InlineData ("Fi_le", "File")]
+    [InlineData ("__File", "_File")]
+    [InlineData ("_One_Two", "One_Two")]
+    [InlineData ("NoSpecifier", "NoSpecifier")]
+    public void Title_Draws_All_Characters_And_Removes_Only_HotKey_Specifier (string title, string expected)
+    {
+        using IDriver driver = CreateTestDriver (30, 3);
+
+        using View view = new ()
+        {
+            Driver = driver,
+            BorderStyle = LineStyle.Single,
+            Width = 30,
+            Height = 3,
+            Title = title
+        };
+
+        view.Layout ();
+        view.Draw ();
+
+        Assert.Equal ($"┌┤{expected}├".PadRight (29, '─') + "┐", GetTitleRow (driver));
+    }
+
+    // Claude Code - Opus 5.6
+    [Fact]
+    public void Title_Is_Resized_When_HotKeySpecifier_Changes ()
+    {
+        using IDriver driver = CreateTestDriver (30, 3);
+
+        using View view = new ()
+        {
+            Driver = driver,
+            BorderStyle = LineStyle.Single,
+            Width = 30,
+            Height = 3,
+            Title = "_File"
+        };
+
+        view.Layout ();
+        view.Draw ();
+        Assert.StartsWith ("┌┤File├─", GetTitleRow (driver));
+
+        // Disabling hotkeys makes the specifier a regular character
+        view.HotKeySpecifier = (Rune)'\xffff';
+        Redraw ();
+        Assert.StartsWith ("┌┤_File├─", GetTitleRow (driver));
+
+        view.HotKeySpecifier = (Rune)'_';
+        Redraw ();
+        Assert.StartsWith ("┌┤File├─", GetTitleRow (driver));
+
+        return;
+
+        void Redraw ()
+        {
+            Assert.True (view.NeedsDraw);
+            driver.ClearContents ();
+            view.Layout ();
+            view.Draw ();
+        }
+    }
+
+    private static string GetTitleRow (IDriver driver) => driver.ToString ()!.ReplaceLineEndings ("\n").Split ('\n') [0];
 }
