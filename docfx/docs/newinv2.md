@@ -734,6 +734,8 @@ v2 ensures compatibility with Ahead-of-Time compilation:
 
 - Correctly manages wide characters (CJK scripts)
 - [TextFormatter](~/api/Terminal.Gui.Text.TextFormatter.yml) accounts for Unicode width
+- View text supports automatic direction from the first strong character, explicit horizontal and vertical directions, and grapheme-aware wrapping and clipping. [View text direction](View.md#text-direction)
+- <xref:Terminal.Gui.Views.TextField> supports caret movement and selection in mixed LTR and RTL text while preserving input order. [TextField keyboard navigation](keyboard.md#textfield-navigation-in-directional-text)
 - Fixes v1 layout issues with wide characters
 - International application support
 
