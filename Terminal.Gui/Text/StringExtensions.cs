@@ -126,9 +126,9 @@ public static class StringExtensions
 
     /// <summary>
     ///     Ensures the text does not contain control characters that could be emitted verbatim to the terminal,
-    ///     by translating C0 controls (U+0000–U+001F), DEL (U+007F), and C1 controls (U+0080–U+009F) to
-    ///     printable Unicode equivalents via the +U+2400 offset. Multi-character graphemes whose first
-    ///     character is a control are replaced with a space.
+    ///     by translating C0 controls (U+0000–U+001F) to their Control Pictures (U+2400–U+241F), DEL (U+007F) to
+    ///     U+2421 (␡), and C1 controls (U+0080–U+009F), which have no Control Pictures, to U+2426 (␦).
+    ///     Multi-character graphemes whose first character is a control are replaced with a space.
     /// </summary>
     /// <remarks>
     ///     <para>This is a Terminal.Gui extension method to <see cref="string"/> to support TUI text manipulation.</para>
@@ -152,7 +152,7 @@ public static class StringExtensions
         // Fast path: single-char grapheme (covers the vast majority of calls)
         if (str.Length == 1)
         {
-            return char.IsControl (first) ? new string ((char)(first + 0x2400), 1) : str;
+            return char.IsControl (first) ? RuneExtensions.GetControlReplacement (first).ToString () : str;
         }
 
         // Multi-char grapheme: per UAX #29, control characters are grapheme cluster boundaries,
