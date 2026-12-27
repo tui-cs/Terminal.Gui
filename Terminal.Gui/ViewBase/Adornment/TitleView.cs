@@ -177,6 +177,13 @@ public sealed class TitleView : View, ITitleView, IDesignable
         get;
         set
         {
+            if (field != value)
+            {
+                // The Padding belongs to the previous side. If it is kept until the next UpdateLayout, it is counted
+                // in the tab length when changing between horizontal and vertical sides.
+                Padding.Thickness = Thickness.Empty;
+            }
+
             field = value;
             MeasuredTabLength = 0;
             ApplyThickness ();

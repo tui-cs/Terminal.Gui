@@ -1619,6 +1619,12 @@ public partial class View // Layout APIs
                 }
             }
 
+            // SubViews are clipped to the Viewport when drawn, so the hidden part of a SubView must not be hit.
+            if (!currentView.ViewportToScreen (new Rectangle (Point.Empty, currentView.Viewport.Size)).Contains (location))
+            {
+                continue;
+            }
+
             // Add subviews to the stack in reverse order
             // This maintains the original depth-first traversal order
             for (int i = currentView.InternalSubViews.Count - 1; i >= 0; i--)
