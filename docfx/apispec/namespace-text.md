@@ -9,7 +9,7 @@ The `Text` namespace provides text processing, formatting, and Unicode support f
 
 - **TextFormatter** - Text formatting with alignment, wrapping, and hotkey processing
 - **Rune** - Unicode character representation
-- **TextDirection** - Left-to-right and right-to-left text support
+- **TextDirection** - Horizontal and vertical text flow, with independent row or column order
 - **Autocomplete** - Text completion suggestions
 - **CollectionNavigator** - Keyboard navigation through collections by typing
 
@@ -20,6 +20,7 @@ The `Text` namespace provides text processing, formatting, and Unicode support f
 - **Word Wrapping** - Automatic text wrapping with configurable behavior
 - **Hotkey Processing** - Underlined hotkey characters (`_` prefix)
 - **Measurement** - Accurate text width calculation for layout
+- **Bidirectional View Text** - Automatic or explicit direction, directional runs, and grapheme-aware wrapping and clipping. [View text direction](~/docs/View.md#text-direction)
 
 ## Example
 

@@ -189,7 +189,7 @@ public class MouseHighlightStatesSubViewTests
     ///     When a Shortcut has MouseHighlightStates = MouseState.In (old default),
     ///     clicking on the CommandView should route the event to CommandView.
     /// </summary>
-    [Fact (Skip = "Shortcut has complex layout - core fix works for basic SubView scenarios")]
+    [Fact]
     public void Shortcut_With_MouseHighlightStates_In_Routes_To_CommandView ()
     {
         // Arrange

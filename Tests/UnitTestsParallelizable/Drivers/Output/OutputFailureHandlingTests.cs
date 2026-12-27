@@ -288,7 +288,7 @@ public class OutputFailureHandlingTests
     [Fact]
     public void KittyKeyboardEnable_WriteFailure_DoesNotThrowAndRequestsRetry ()
     {
-        AnsiOutput output = new (_ => false);
+        using AnsiOutput output = new (_ => false);
         OutputBufferImpl buffer = new ();
         buffer.SetSize (1, 1);
         using DriverImpl driver = CreateDriver (output, buffer);
@@ -298,22 +298,124 @@ public class OutputFailureHandlingTests
 
         Assert.Null (exception);
         Assert.True (driver.NeedsOutputRetry);
+        Assert.Equal (KittyKeyboardFlags.None, output.PushedKittyKeyboardFlags);
+    }
+
+    // Codex - GPT-6
+    [Theory]
+    [InlineData (AppModel.FullScreen)]
+    [InlineData (AppModel.Inline)]
+    public void Suspend_RestoresPushedKittyFlagsBeforeConfirmation (AppModel appModel)
+    {
+        List<string> writes = [];
+        using AnsiOutput output = new (bytes =>
+        {
+            writes.Add (Encoding.UTF8.GetString (bytes));
+
+            return true;
+        }, appModel);
+        using DriverImpl driver = CreateDriver (output, new ());
+        KittyKeyboardCapabilities capabilities = new () { IsSupported = true };
+        driver.SetKittyKeyboardCapabilities (capabilities);
+        KittyKeyboardProtocolDetector detector = new (driver);
+        detector.Enable (KittyKeyboardFlags.DisambiguateEscapeCodes | KittyKeyboardFlags.ReportEventTypes);
+        Assert.Equal ("\u001b[>3u", writes [0]);
+        Assert.Equal (KittyKeyboardFlags.None, capabilities.Flags);
+        writes.Clear ();
+
+        SuspendHelper.WithScreenSwitch (output, () =>
+        {
+            string[] expected = appModel == AppModel.FullScreen
+                                    ? ["\u001b[<u", "\u001b[?1049l", "\u001b[?25h"]
+                                    : ["\u001b[<u", "\u001b[?25h"];
+            Assert.Equal (expected, writes);
+            writes.Clear ();
+        });
+
+        string[] expectedAfterResume = appModel == AppModel.FullScreen ? ["\u001b[?1049h", "\u001b[>3u"] : ["\u001b[>3u"];
+        Assert.Equal (expectedAfterResume, writes);
+    }
+
+    // Codex - GPT-6
+    [Fact]
+    public void Suspend_LeavesKittyFlagsAloneWhenTheyWereOnlyDetected ()
+    {
+        List<string> writes = [];
+        using AnsiOutput output = new (bytes =>
+        {
+            writes.Add (Encoding.UTF8.GetString (bytes));
+
+            return true;
+        });
+        using DriverImpl driver = CreateDriver (output, new ());
+        driver.SetKittyKeyboardCapabilities (new () { IsSupported = true, Flags = KittyKeyboardFlags.DisambiguateEscapeCodes });
+
+        SuspendHelper.WithScreenSwitch (output, () => writes.Add ("suspend"));
+
+        Assert.Equal (["\u001b[?1049l", "\u001b[?25h", "suspend", "\u001b[?1049h"], writes);
+    }
+
+    // Codex - GPT-6
+    [Theory]
+    [InlineData (false)]
+    [InlineData (true)]
+    public void Suspend_FailedKittyPush_DoesNotPopAnUnownedEntry (bool shutDown)
+    {
+        List<string> writes = [];
+        bool failPush = false;
+        using AnsiOutput output = new (bytes =>
+        {
+            string sequence = Encoding.UTF8.GetString (bytes);
+            writes.Add (sequence);
+
+            return !failPush || sequence != "\u001b[>1u";
+        }, AppModel.Inline);
+        using DriverImpl driver = CreateDriver (output, new ());
+        KittyKeyboardProtocolDetector detector = new (driver);
+        detector.Enable (KittyKeyboardFlags.DisambiguateEscapeCodes);
+        writes.Clear ();
+
+        Assert.Throws<IOException> (() => SuspendHelper.WithScreenSwitch (output, () => failPush = true));
+        Assert.Equal (["\u001b[<u", "\u001b[?25h", "\u001b[>1u"], writes);
+        Assert.Equal (KittyKeyboardFlags.None, output.PushedKittyKeyboardFlags);
+        Assert.Equal (KittyKeyboardFlags.DisambiguateEscapeCodes, output.PendingKittyKeyboardFlags);
+        writes.Clear ();
+
+        if (shutDown)
+        {
+            detector.Disable ();
+
+            Assert.Empty (writes);
+            Assert.Equal (KittyKeyboardFlags.None, output.PendingKittyKeyboardFlags);
+
+            return;
+        }
+
+        SuspendHelper.WithScreenSwitch (output, () => failPush = false);
+
+        Assert.Equal (["\u001b[?25h", "\u001b[>1u"], writes);
+        Assert.Equal (KittyKeyboardFlags.DisambiguateEscapeCodes, output.PushedKittyKeyboardFlags);
+        Assert.Equal (KittyKeyboardFlags.None, output.PendingKittyKeyboardFlags);
     }
 
     // Claude - Opus 5.5
     [Fact]
     public void KittyKeyboardDisable_WriteFailure_DoesNotThrowAndRequestsRetry ()
     {
-        AnsiOutput output = new (_ => false);
+        bool fail = false;
+        using AnsiOutput output = new (_ => !fail);
         OutputBufferImpl buffer = new ();
         buffer.SetSize (1, 1);
         using DriverImpl driver = CreateDriver (output, buffer);
         KittyKeyboardProtocolDetector detector = new (driver);
+        detector.Enable (KittyKeyboardFlags.DisambiguateEscapeCodes);
+        fail = true;
 
         Exception? exception = Record.Exception (detector.Disable);
 
         Assert.Null (exception);
         Assert.True (driver.NeedsOutputRetry);
+        Assert.Equal (KittyKeyboardFlags.DisambiguateEscapeCodes, output.PushedKittyKeyboardFlags);
     }
 
     // CoPilot - GPT-6 (generated by Codex)

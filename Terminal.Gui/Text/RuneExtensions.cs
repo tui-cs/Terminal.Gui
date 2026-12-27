@@ -198,11 +198,26 @@ public static class RuneExtensions
     }
 
     /// <summary>
-    ///     Ensures the rune is not a control character and can be displayed by translating C0 controls (U+0000–U+001F),
-    ///     DEL (U+007F), and C1 controls (U+0080–U+009F) to printable Unicode equivalents via the +U+2400 offset.
+    ///     Ensures the rune is not a control character and can be displayed by translating C0 controls (U+0000–U+001F)
+    ///     to their Control Pictures (U+2400–U+241F), DEL (U+007F) to U+2421 (␡), and C1 controls (U+0080–U+009F),
+    ///     which have no Control Pictures, to U+2426 (␦).
     /// </summary>
     /// <remarks>This is a Terminal.Gui extension method to <see cref="System.Text.Rune"/> to support TUI text manipulation.</remarks>
     /// <param name="rune">The rune to make printable.</param>
     /// <returns>A printable rune safe for terminal display.</returns>
-    public static Rune MakePrintable (this Rune rune) { return Rune.IsControl (rune) ? new (rune.Value + 0x2400) : rune; }
+    public static Rune MakePrintable (this Rune rune) => Rune.IsControl (rune) ? new (GetControlReplacement ((char)rune.Value)) : rune;
+
+    /// <summary>
+    ///     INTERNAL: Gets the printable, single-column character that represents <paramref name="control"/>. Shared by both
+    ///     <c>MakePrintable</c> overloads so they always agree.
+    /// </summary>
+    /// <param name="control">A control character (C0, DEL, or C1).</param>
+    /// <returns>The printable replacement.</returns>
+    internal static char GetControlReplacement (char control) =>
+        control switch
+        {
+            '\u007F' => '\u2421', // The DEL picture does not follow the C0 offset.
+            >= '\u0080' => '\u2426', // Unicode has no pictures for C1 controls.
+            _ => (char)(control + 0x2400)
+        };
 }

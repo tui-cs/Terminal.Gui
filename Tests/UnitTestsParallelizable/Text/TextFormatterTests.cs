@@ -3278,4 +3278,24 @@ ssb
         // At least one output line should contain a tab when preserving tabs
         Assert.Contains (lines, l => l.Contains ('\t'));
     }
+
+    // Claude Code - Opus 5.6
+    [Theory]
+    [InlineData ("", 0)]
+    [InlineData ("File", 0)]
+    [InlineData ("_File", 1)]
+    [InlineData ("Fi_le", 1)]
+    [InlineData ("_One_Two", 1)]
+    [InlineData ("a _ b", 0)]
+    [InlineData ("File_", 0)]
+    public void GetHotKeySpecifierLength_Counts_Only_A_Specifier_That_Marks_A_HotKey (string text, int expected)
+    {
+        TextFormatter horizontal = new () { Text = text, HotKeySpecifier = (Rune)'_', Direction = TextDirection.LeftRight_TopBottom };
+        Assert.Equal (expected, horizontal.GetHotKeySpecifierLength ());
+        Assert.Equal (0, horizontal.GetHotKeySpecifierLength (false));
+
+        TextFormatter vertical = new () { Text = text, HotKeySpecifier = (Rune)'_', Direction = TextDirection.TopBottom_LeftRight };
+        Assert.Equal (0, vertical.GetHotKeySpecifierLength ());
+        Assert.Equal (expected, vertical.GetHotKeySpecifierLength (false));
+    }
 }

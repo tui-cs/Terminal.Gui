@@ -84,6 +84,12 @@ A **HotKey** is a key press that selects a visible UI item. For selecting items 
 
 By default, the `Text` of a <xref:Terminal.Gui.ViewBase.View> is used to determine the <xref:Terminal.Gui.ViewBase.View.HotKey> by looking for the first occurrence of the `HotKeySpecifier` (which is underscore (`_`) by default). The character following the underscore is the <xref:Terminal.Gui.ViewBase.View.HotKey>. If the `HotKeySpecifier` is not found in `Text`, the first character of `Text` is used as the <xref:Terminal.Gui.ViewBase.View.HotKey>. The `Text` of a <xref:Terminal.Gui.ViewBase.View> can be changed at runtime, and the <xref:Terminal.Gui.ViewBase.View.HotKey> will be updated accordingly. @"Terminal.Gui.View.HotKey" is `virtual` enabling this behavior to be customized.
 
+#### Sharing a HotKey
+
+Several views can have the same <xref:Terminal.Gui.ViewBase.View.HotKey>. Each press of `Alt` plus the HotKey invokes the next visible and enabled view that has it, starting after the focused view and wrapping around. Only one view is invoked per press. Pressing the key without `Alt` does not cycle. While focus is in a menu, only that menu's items are searched.
+
+To keep a shared HotKey while a view has focus, handle the key in that view's <xref:Terminal.Gui.ViewBase.View.KeyDown> event, or add the key to its `KeyBindings`. To always reach a view with one press, give it a HotKey that no other view uses. Setting `Handled` to `true` in <xref:Terminal.Gui.ViewBase.View.HandlingHotKey> declines the HotKey, and the next view that has it is tried.
+
 ### AssignHotKeys
 
 <xref:Terminal.Gui.ViewBase.View.AssignHotKeys> is `bool?` and defaults to `null`.
@@ -128,6 +134,14 @@ If a view is enabled, the `NewKeyDownEvent()` method will do the following:
 ## **Application Key Handling**
 
 To define application key handling logic for an entire application in cases where the methods listed above are not suitable, use the `Application.KeyDown` event. 
+
+## TextField navigation in directional text
+
+Left and Right move backward and forward in grapheme input order. For vertical <xref:Terminal.Gui.Views.TextField> text, use Up and Down. To extend the selection, hold Shift with an arrow key, Home, or End. The field scrolls to keep the selection endpoint visible.
+
+With automatic direction and an LTR base, the caret lands on the trailing edge of the preceding grapheme. At a run boundary the caret can jump to another screen position. In `ABC אבג 123 😀 👩‍💻`, plain arrows move from `ג` directly to `1` and visit the shared screen position after `3` once. The space between `ג` and `1` stays in the text and can be selected on its own with Shift and an arrow. Backward movement retraces the same stops.
+
+In an RTL field such as `مرحبا123 بالعالم`, forward navigation crosses `1`, `2`, `3`, then the space, and backward navigation crosses those stops in reverse order. [View text direction](View.md#text-direction)
 
 ## **Key Down/Up Events**
 

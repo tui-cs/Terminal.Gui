@@ -13,6 +13,8 @@ The `Views` namespace contains the complete collection of built-in UI controls d
 **Text Input**
 - TextField, TextView, AutocompleteTextField
 
+`TextField` supports bidirectional single-line editing with horizontal or vertical rendering. Its insertion point and selection use grapheme indices in input order. [TextField caret position](~/docs/cursor.md#textfield-caret-position)
+
 **Data Display**
 - ListView, TableView, TreeView
 

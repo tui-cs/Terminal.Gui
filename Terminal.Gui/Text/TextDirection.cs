@@ -1,61 +1,36 @@
 namespace Terminal.Gui.Text;
 
-/// <summary>Text direction enumeration, controls how text is displayed.</summary>
+/// <summary>Specifies the direction within a line and the order of its rows or columns.</summary>
 /// <remarks>
-///     <para>TextDirection  [H] = Horizontal  [V] = Vertical</para>
-///     <table>
-///         <tr>
-///             <th>TextDirection</th> <th>Description</th>
-///         </tr>
-///         <tr>
-///             <td>LeftRight_TopBottom [H]</td> <td>Normal</td>
-///         </tr>
-///         <tr>
-///             <td>TopBottom_LeftRight [V]</td> <td>Normal</td>
-///         </tr>
-///         <tr>
-///             <td>RightLeft_TopBottom [H]</td> <td>Invert Text</td>
-///         </tr>
-///         <tr>
-///             <td>TopBottom_RightLeft [V]</td> <td>Invert Lines</td>
-///         </tr>
-///         <tr>
-///             <td>LeftRight_BottomTop [H]</td> <td>Invert Lines</td>
-///         </tr>
-///         <tr>
-///             <td>BottomTop_LeftRight [V]</td> <td>Invert Text</td>
-///         </tr>
-///         <tr>
-///             <td>RightLeft_BottomTop [H]</td> <td>Invert Text + Invert Lines</td>
-///         </tr>
-///         <tr>
-///             <td>BottomTop_RightLeft [V]</td> <td>Invert Text + Invert Lines</td>
-///         </tr>
-///     </table>
+///     <para>The first part of each value names the direction within a line. The second part names the order of the lines.</para>
+///     <para>
+///         A View arranges directional runs when its text uses automatic direction or a reverse text axis.
+///         A standalone <see cref="TextFormatter"/> interprets reverse text axes as grapheme reversal.
+///     </para>
 /// </remarks>
 public enum TextDirection
 {
-    /// <summary>Normal horizontal direction. <code>HELLO<br/>WORLD</code></summary>
+    /// <summary>Horizontal text with a left-to-right direction and top-to-bottom row order.</summary>
     LeftRight_TopBottom,
 
-    /// <summary>Normal vertical direction. <code>H W<br/>E O<br/>L R<br/>L L<br/>O D</code></summary>
+    /// <summary>Vertical text with a top-to-bottom direction and left-to-right column order.</summary>
     TopBottom_LeftRight,
 
-    /// <summary>This is a horizontal direction. <br/> RTL <code>OLLEH<br/>DLROW</code></summary>
+    /// <summary>Horizontal text with a right-to-left direction and top-to-bottom row order.</summary>
     RightLeft_TopBottom,
 
-    /// <summary>This is a vertical direction. <code>W H<br/>O E<br/>R L<br/>L L<br/>D O</code></summary>
+    /// <summary>Vertical text with a top-to-bottom direction and right-to-left column order.</summary>
     TopBottom_RightLeft,
 
-    /// <summary>This is a horizontal direction. <code>WORLD<br/>HELLO</code></summary>
+    /// <summary>Horizontal text with a left-to-right direction and bottom-to-top row order.</summary>
     LeftRight_BottomTop,
 
-    /// <summary>This is a vertical direction. <code>O D<br/>L L<br/>L R<br/>E O<br/>H W</code></summary>
+    /// <summary>Vertical text with a bottom-to-top direction and left-to-right column order.</summary>
     BottomTop_LeftRight,
 
-    /// <summary>This is a horizontal direction. <code>DLROW<br/>OLLEH</code></summary>
+    /// <summary>Horizontal text with a right-to-left direction and bottom-to-top row order.</summary>
     RightLeft_BottomTop,
 
-    /// <summary>This is a vertical direction. <code>D O<br/>L L<br/>R L<br/>O E<br/>W H</code></summary>
+    /// <summary>Vertical text with a bottom-to-top direction and right-to-left column order.</summary>
     BottomTop_RightLeft
 }

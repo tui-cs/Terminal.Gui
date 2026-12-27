@@ -227,17 +227,18 @@ public class StringTests
     }
 
     [Theory]
-    // Control characters (should be replaced with the "Control Pictures" block via +U+2400 offset)
+    // C0 controls (should be replaced with the "Control Pictures" block via +U+2400 offset)
     [InlineData ("\u0000", "\u2400")]  // NULL → ␀
     [InlineData ("\u0009", "\u2409")]  // TAB → ␉
     [InlineData ("\u000A", "\u240A")]  // LF → ␊
     [InlineData ("\u000D", "\u240D")]  // CR → ␍
     [InlineData ("\u001B", "\u241B")]  // ESC → ␛
 
-    // C1 controls (mapped via +U+2400 offset for distinct visuals)
-    [InlineData ("\u007F", "\u247F")]  // DEL → Control Picture
-    [InlineData ("\u0080", "\u2480")]  // C1 control → distinct visual
-    [InlineData ("\u009F", "\u249F")]  // C1 control → distinct visual
+    [InlineData ("\u007F", "\u2421")]  // DEL → ␡
+
+    // C1 controls (have no Control Pictures, so all map to SYMBOL FOR SUBSTITUTE FORM TWO)
+    [InlineData ("\u0080", "\u2426")]  // First C1 control → ␦
+    [InlineData ("\u009F", "\u2426")]  // Last C1 control → ␦
 
     // Printable characters (should remain unchanged)
     [InlineData ("A", "A")]

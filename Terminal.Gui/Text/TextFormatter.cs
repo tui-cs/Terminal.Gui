@@ -18,8 +18,29 @@ public class TextFormatter
     private static readonly SearchValues<char> NewlineSearchValues = SearchValues.Create (['\r', '\n']);
     private static readonly SearchValues<char> LineBreakControls = SearchValues.Create (['\u200B', '\u2060', '\uFEFF']);
 
+    private int [] _visualHotKeyPositions = [];
     private List<string> _lines = new ();
     private string? _text;
+
+    internal bool UseDirectionalRuns { get; set; }
+
+    private bool _useAutomaticDirection;
+    internal bool UseAutomaticDirection
+    {
+        get => _useAutomaticDirection;
+        set => _useAutomaticDirection = EnableNeedsFormat (value);
+    }
+
+    private bool UsesReverseRuns => UseDirectionalRuns && RightToLeftText.IsReverseDirection (Direction);
+    private bool UsesVisualOrder => UsesReverseRuns || UseAutomaticDirection;
+
+    private Alignment DrawAlignment => UsesReverseRuns && IsHorizontalDirection (Direction) && Alignment == Alignment.Start
+                                           ? Alignment.End
+                                           : Alignment;
+
+    private Alignment DrawVerticalAlignment => UsesReverseRuns && IsVerticalDirection (Direction) && VerticalAlignment == Alignment.Start
+                                                   ? Alignment.End
+                                                   : VerticalAlignment;
 
     /// <summary>Get or sets the horizontal text alignment.</summary>
     /// <value>The text alignment.</value>
@@ -112,6 +133,7 @@ public class TextFormatter
             }
 
             string strings = linesFormatted [line];
+            int hotKeyPosition = UsesVisualOrder && line < _visualHotKeyPositions.Length ? _visualHotKeyPositions [line] : HotKeyPos;
 
             // Use ArrayPool to avoid per-draw allocations
             int estimatedCount = strings.Length + 10; // Add buffer for grapheme clusters
@@ -139,22 +161,22 @@ public class TextFormatter
                 int x = 0, y = 0;
 
                 // Horizontal Alignment
-                if (Alignment is Alignment.End)
+                if (DrawAlignment is Alignment.End)
                 {
                     if (isVertical)
                     {
                         int runesWidth = GetColumnsRequiredForVerticalText (linesFormatted, line, linesFormatted.Count - line, TabWidth);
                         x = screen.Right - runesWidth;
-                        CursorPosition = screen.Width - runesWidth + (HotKeyPos > -1 ? HotKeyPos : 0);
+                        CursorPosition = screen.Width - runesWidth + Math.Max (hotKeyPosition, 0);
                     }
                     else
                     {
                         int runesWidth = strings.GetColumns ();
                         x = screen.Right - runesWidth;
-                        CursorPosition = screen.Width - runesWidth + (HotKeyPos > -1 ? HotKeyPos : 0);
+                        CursorPosition = screen.Width - runesWidth + Math.Max (hotKeyPosition, 0);
                     }
                 }
-                else if (Alignment is Alignment.Start)
+                else if (DrawAlignment is Alignment.Start)
                 {
                     if (isVertical)
                     {
@@ -168,7 +190,7 @@ public class TextFormatter
                         x = screen.Left;
                     }
 
-                    CursorPosition = HotKeyPos > -1 ? HotKeyPos : 0;
+                    CursorPosition = Math.Max (hotKeyPosition, 0);
                 }
                 else if (Alignment is Alignment.Fill)
                 {
@@ -191,7 +213,7 @@ public class TextFormatter
                         x = screen.Left;
                     }
 
-                    CursorPosition = HotKeyPos > -1 ? HotKeyPos : 0;
+                    CursorPosition = Math.Max (hotKeyPosition, 0);
                 }
                 else if (Alignment is Alignment.Center)
                 {
@@ -201,14 +223,14 @@ public class TextFormatter
                         int linesWidth = GetColumnsRequiredForVerticalText (linesFormatted, 0, line, TabWidth);
                         x = screen.Left + linesWidth + (screen.Width - runesWidth) / 2;
 
-                        CursorPosition = (screen.Width - runesWidth) / 2 + (HotKeyPos > -1 ? HotKeyPos : 0);
+                        CursorPosition = (screen.Width - runesWidth) / 2 + Math.Max (hotKeyPosition, 0);
                     }
                     else
                     {
                         int runesWidth = strings.GetColumns ();
                         x = screen.Left + (screen.Width - runesWidth) / 2;
 
-                        CursorPosition = (screen.Width - runesWidth) / 2 + (HotKeyPos > -1 ? HotKeyPos : 0);
+                        CursorPosition = (screen.Width - runesWidth) / 2 + Math.Max (hotKeyPosition, 0);
                     }
                 }
                 else
@@ -219,7 +241,7 @@ public class TextFormatter
                 }
 
                 // Vertical Alignment
-                if (VerticalAlignment is Alignment.End)
+                if (DrawVerticalAlignment is Alignment.End)
                 {
                     if (isVertical)
                     {
@@ -230,7 +252,7 @@ public class TextFormatter
                         y = screen.Bottom - linesFormatted.Count + line;
                     }
                 }
-                else if (VerticalAlignment is Alignment.Start)
+                else if (DrawVerticalAlignment is Alignment.Start)
                 {
                     if (isVertical)
                     {
@@ -293,8 +315,8 @@ public class TextFormatter
                     {
                         if (idx < 0
                             || (isVertical
-                                    ? VerticalAlignment != Alignment.End && current < 0
-                                    : Alignment != Alignment.End && x + current + colOffset < 0))
+                                    ? DrawVerticalAlignment != Alignment.End && current < 0
+                                    : DrawAlignment != Alignment.End && x + current + colOffset < 0))
                         {
                             current++;
 
@@ -385,7 +407,7 @@ public class TextFormatter
 
                     int textWidth = GetTextWidth (text, TabWidth);
 
-                    if (HotKeyPos > -1 && idx == HotKeyPos)
+                    if (idx == hotKeyPosition && hotKeyPosition >= 0)
                     {
                         if ((isVertical && VerticalAlignment == Alignment.Fill) || (!isVertical && Alignment == Alignment.Fill))
                         {
@@ -558,7 +580,8 @@ public class TextFormatter
     ///     in the <see cref="Text"/> property.
     /// </summary>
     /// <remarks>
-    ///     Only the first HotKey specifier found in <see cref="Text"/> is supported.
+    ///     Only a specifier that marks a HotKey (see <see cref="FindHotKey"/>) is counted, because it is removed from the
+    ///     formatted text. Any other occurrence of the specifier is regular text.
     /// </remarks>
     /// <param name="isWidth">
     ///     If <see langword="true"/> (the default) the width required for the HotKey specifier is returned. Otherwise, the
@@ -571,16 +594,15 @@ public class TextFormatter
     /// </returns>
     public int GetHotKeySpecifierLength (bool isWidth = true)
     {
-        if (isWidth)
+        bool directionMatches = isWidth ? IsHorizontalDirection (Direction) : IsVerticalDirection (Direction);
+
+        // A specifier that does not mark a HotKey is regular text; it is drawn and takes up space.
+        if (!directionMatches || !FindHotKey (Text, HotKeySpecifier, out _, out _))
         {
-            return IsHorizontalDirection (Direction) && Text?.Contains ((char)HotKeySpecifier.Value) == true
-                       ? Math.Max (HotKeySpecifier.GetColumns (), 0)
-                       : 0;
+            return 0;
         }
 
-        return IsVerticalDirection (Direction) && Text?.Contains ((char)HotKeySpecifier.Value) == true
-                   ? Math.Max (HotKeySpecifier.GetColumns (), 0)
-                   : 0;
+        return Math.Max (HotKeySpecifier.GetColumns (), 0);
     }
 
     /// <summary>Gets a list of formatted lines, constrained to <see cref="ConstrainToSize"/>.</summary>
@@ -689,6 +711,21 @@ public class TextFormatter
             if (_lines.Count > height)
             {
                 _lines.RemoveRange (height, _lines.Count - height);
+            }
+        }
+
+        if (UsesVisualOrder)
+        {
+            _visualHotKeyPositions = new int [_lines.Count];
+
+            for (int line = 0; line < _lines.Count; line++)
+            {
+                _visualHotKeyPositions [line] = HotKeyPos;
+
+                if (UsesReverseRuns || RightToLeftText.ContainsRightToLeftText (_lines [line]))
+                {
+                    _lines [line] = RightToLeftText.Reorder (_lines [line], UsesReverseRuns, HotKeyPos, out _visualHotKeyPositions [line]);
+                }
             }
         }
 
@@ -979,7 +1016,7 @@ public class TextFormatter
                 // When text is justified, we lost left or right, so we use the direction to align.
                 int x = 0, y = 0;
 
-                switch (Alignment)
+                switch (DrawAlignment)
                 {
                     // Horizontal Alignment
                     case Alignment.End when isVertical:
@@ -1050,7 +1087,7 @@ public class TextFormatter
                         return drawnRegion;
                 }
 
-                switch (VerticalAlignment)
+                switch (DrawVerticalAlignment)
                 {
                     // Vertical Alignment
                     case Alignment.End when isVertical:
@@ -1116,8 +1153,8 @@ public class TextFormatter
                 {
                     if (idx < 0
                         || (isVertical
-                                ? VerticalAlignment != Alignment.End && current < 0
-                                : Alignment != Alignment.End && x + current + colOffset < 0))
+                                ? DrawVerticalAlignment != Alignment.End && current < 0
+                                : DrawAlignment != Alignment.End && x + current + colOffset < 0))
                     {
                         current++;
 
@@ -2251,7 +2288,7 @@ public class TextFormatter
                 {
                     lineResult.Add (
                                     ClipAndJustify (
-                                                    PerformCorrectFormatDirection (textDirection, line),
+                                                    PerformCorrectFormatDirection (textDirection, line, textFormatter),
                                                     width,
                                                     justify,
                                                     textDirection,
@@ -2264,7 +2301,7 @@ public class TextFormatter
             }
 
             text = ReplaceCRLFWithSpace (text);
-            lineResult.Add (ClipAndJustify (PerformCorrectFormatDirection (textDirection, text), width, justify, textDirection, tabWidth, textFormatter, preserveTabs));
+            lineResult.Add (ClipAndJustify (PerformCorrectFormatDirection (textDirection, text, textFormatter), width, justify, textDirection, tabWidth, textFormatter, preserveTabs));
 
             return PerformCorrectFormatDirection (textDirection, lineResult);
         }
@@ -2281,7 +2318,7 @@ public class TextFormatter
             {
                 List<string> wrappedLines =
                     WordWrapText (
-                                  StringExtensions.ToString (PerformCorrectFormatDirection (textDirection, runes.GetRange (lp, i - lp))),
+                                  PerformCorrectFormatDirection (textDirection, StringExtensions.ToString (runes.GetRange (lp, i - lp)), textFormatter),
                                   width,
                                   preserveTrailingSpaces,
                                   tabWidth,
@@ -2305,7 +2342,7 @@ public class TextFormatter
         }
 
         foreach (string line in WordWrapText (
-                                              StringExtensions.ToString (PerformCorrectFormatDirection (textDirection, runes.GetRange (lp, runeCount - lp))),
+                                              PerformCorrectFormatDirection (textDirection, StringExtensions.ToString (runes.GetRange (lp, runeCount - lp)), textFormatter),
                                               width,
                                               preserveTrailingSpaces,
                                               tabWidth,
@@ -2320,21 +2357,14 @@ public class TextFormatter
         return PerformCorrectFormatDirection (textDirection, lineResult);
     }
 
-    private static string PerformCorrectFormatDirection (TextDirection textDirection, string line)
+    private static string PerformCorrectFormatDirection (TextDirection textDirection, string line, TextFormatter? textFormatter)
     {
-        return textDirection switch
+        if (textFormatter is { UseDirectionalRuns: true } || !RightToLeftText.IsReverseDirection (textDirection))
         {
-            TextDirection.RightLeft_BottomTop
-                or TextDirection.RightLeft_TopBottom
-                or TextDirection.BottomTop_LeftRight
-                or TextDirection.BottomTop_RightLeft => StringExtensions.ToString (GraphemeHelper.GetGraphemes (line).Reverse ()),
-            _ => line
-        };
-    }
+            return line;
+        }
 
-    private static List<Rune> PerformCorrectFormatDirection (TextDirection textDirection, List<Rune> runes)
-    {
-        return PerformCorrectFormatDirection (textDirection, StringExtensions.ToString (runes)).ToRuneList ();
+        return StringExtensions.ToString (GraphemeHelper.GetGraphemes (line).Reverse ());
     }
 
     private static List<string> PerformCorrectFormatDirection (TextDirection textDirection, List<string> lines)

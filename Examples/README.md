@@ -14,6 +14,10 @@ To embed your own Terminal.Gui application in a web page, see [WebCustomApp](Web
 
 Run the following commands from the Terminal.Gui repository root with a .NET SDK compatible with [global.json](../global.json).
 
+To open the two-row scenario picker, run `dotnet run --project Examples/ScenarioRunner`. The explicit `run` command also opens the picker. Select a scenario and choose **Run**. Press **Esc** or click **Stop** to return to the picker. Press **Esc** again to quit. An unknown scenario name opens a dialog over the picker. A valid name runs the scenario full-screen without the picker.
+
+To benchmark all scenarios and display the results table, run `dotnet run --project Examples/ScenarioRunner -- benchmark`. To benchmark one scenario, append its name, for example `benchmark Buttons`. The form `run benchmark Buttons` also works. To save JSON instead of opening the table, append `--file results.json`.
+
 To open the interactive catalog, run `dotnet run --project Examples/UICatalog`.
 
 To list scenarios and run the **Images** demo directly, run these commands.

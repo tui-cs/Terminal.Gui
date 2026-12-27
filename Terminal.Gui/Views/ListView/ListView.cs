@@ -1,6 +1,7 @@
 using System.Collections;
 using System.Collections.ObjectModel;
 using System.Collections.Specialized;
+using System.Diagnostics.CodeAnalysis;
 
 namespace Terminal.Gui.Views;
 
@@ -191,7 +192,7 @@ public partial class ListView : View, IDesignable, IValue<int?>
     ///         To always detach the data source regardless of its type, assign <c>Source = null</c>.
     ///     </para>
     /// </remarks>
-    public void SetSource<T> (ObservableCollection<T>? source)
+    public void SetSource<[DynamicallyAccessedMembers (DynamicallyAccessedMemberTypes.PublicProperties)] T> (ObservableCollection<T>? source)
     {
         if (source is null && Source is not ListWrapper<T>)
         {
@@ -239,7 +240,7 @@ public partial class ListView : View, IDesignable, IValue<int?>
     ///         To always detach the data source regardless of its type, assign <c>Source = null</c>.
     ///     </para>
     /// </remarks>
-    public Task SetSourceAsync<T> (ObservableCollection<T>? source) =>
+    public Task SetSourceAsync<[DynamicallyAccessedMembers (DynamicallyAccessedMemberTypes.PublicProperties)] T> (ObservableCollection<T>? source) =>
         Task.Factory.StartNew (() =>
                                {
                                    if (source is null && Source is not ListWrapper<T>)

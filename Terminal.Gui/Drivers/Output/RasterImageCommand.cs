@@ -103,4 +103,8 @@ public class RasterImageCommand
     ///     Gets or sets whether covered blank cells need to be emitted as transparent blanks before rendering.
     /// </summary>
     internal bool NeedsTransparentCellClear { get; set; }
+
+    internal bool WasComposited { get; set; }
+
+    internal RasterImageCommand CopyForFrame () => (RasterImageCommand)MemberwiseClone ();
 }

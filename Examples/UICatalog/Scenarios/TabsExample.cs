@@ -18,18 +18,6 @@ public sealed class TabsExample : Scenario
         appWindow.Title = GetQuitKeyAndName ();
         appWindow.BorderStyle = LineStyle.None;
 
-        // ── Main Tabs control ──
-        Tabs tabs = new ()
-        {
-            X = 2,
-            Y = 3,
-            Title = "_Tabs",
-            Width = Dim.Percent (70),
-            Height = Dim.Percent (70)
-        };
-
-        tabs.EnableForDesign ();
-
         // ── Editors ──
         AdornmentsEditor adornmentsEditor = new ()
         {
@@ -48,6 +36,18 @@ public sealed class TabsExample : Scenario
         viewportSettingsEditor.AutoSelectSuperView = appWindow;
         viewportSettingsEditor.AutoSelectAdornments = true;
         viewportSettingsEditor.ShowViewIdentifier = true;
+
+        // ── Main Tabs control ──
+        Tabs tabs = new ()
+        {
+            X = 2,
+            Y = 3,
+            Title = "_Tabs",
+            Width = Dim.Fill (adornmentsEditor),
+            Height = Dim.Fill (viewportSettingsEditor)
+        };
+
+        tabs.EnableForDesign ();
 
         appWindow.Add (tabs, adornmentsEditor, viewportSettingsEditor);
 

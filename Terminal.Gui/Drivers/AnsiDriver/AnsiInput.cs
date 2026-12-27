@@ -356,6 +356,17 @@ public class AnsiInput : InputImpl<char>, ITestableInput<char>
         }
     }
 
+    /// <inheritdoc/>
+    internal override void CancelPendingRead ()
+    {
+        if (_platform != AnsiPlatform.WindowsVT)
+        {
+            return;
+        }
+
+        WindowsVTInputHelper.WakePendingRead ();
+    }
+
     // Will be called on the main loop thread.
     /// <inheritdoc/>
     public void InjectInput (char input) => _testInput.Enqueue (input);

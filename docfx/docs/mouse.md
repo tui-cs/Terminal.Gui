@@ -118,6 +118,10 @@ Terminal.Gui provides these APIs for handling mouse input:
 
 * **Mouse** class - Platform-independent abstraction (<xref:Terminal.Gui.Input.Mouse>) for mouse events.
 
+## Selecting text
+
+To extend a <xref:Terminal.Gui.Views.TextField> selection beyond the visible text, drag toward the viewport edge. The field scrolls as the drag continues and keeps the original selection anchor. For vertical text, drag toward the top or bottom edge. [TextField keyboard navigation](keyboard.md#textfield-navigation-in-directional-text)
+
 ## Mouse Bindings
 
 Mouse Bindings is the **recommended** way to handle mouse input. Views call `AddCommand` to declare command support, then use <xref:Terminal.Gui.Input.MouseBindings> to map mouse events to commands:

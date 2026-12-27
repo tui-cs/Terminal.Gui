@@ -99,8 +99,9 @@ export function createTerminalGui(host, { endpoint = '/session', onOpen, onClose
             // With neither c nor r the sender has already scaled to exact pixels.
             // Rounding up to whole cells would stretch partial-cell edges.
             const nativeSize = !command.columns && !command.rows;
+            const foreground = command.zIndex === 1;
             if (command.action !== 'T' || command.format !== 32
-                || command.cursorMovement !== 1 || command.zIndex !== -1
+                || command.cursorMovement !== 1 || (!foreground && command.zIndex !== -1)
                 || (!nativeSize && (!command.columns || !command.rows))) {
                 return displayImage(image, command);
             }
@@ -116,11 +117,12 @@ export function createTerminalGui(host, { endpoint = '/session', onOpen, onClose
                 if (!canvas) {
                     canvas = document.createElement('canvas');
                     canvas.setAttribute('aria-hidden', 'true');
-                    Object.assign(canvas.style, { position: 'absolute', pointerEvents: 'none', zIndex: '4' });
+                    Object.assign(canvas.style, { position: 'absolute', pointerEvents: 'none' });
                     screen.append(canvas);
                     overlayCanvases.set(key, canvas);
                 }
-                canvas.className = nativeSize ? 'kitty-native' : 'kitty-overlay';
+                canvas.className = nativeSize && !foreground ? 'kitty-native' : 'kitty-overlay';
+                canvas.style.zIndex = foreground ? '5' : '4';
                 canvas.style.left = cursorX / terminal.cols * 100 + '%';
                 canvas.style.top = cursorY / terminal.rows * 100 + '%';
                 canvas.style.width = nativeSize ? 'auto' : command.columns / terminal.cols * 100 + '%';

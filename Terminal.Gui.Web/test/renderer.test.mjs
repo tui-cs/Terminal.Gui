@@ -113,6 +113,23 @@ test('a default terminal renders mixed glyphs and graphics without scenario sett
         await overlay.waitFor({ state: 'detached' });
     });
 
+    await t.test('layer a native Kitty overlay above a repainted image and delete it independently', async () => {
+        const native = page.locator('.kitty-native');
+        const overlay = page.locator('.kitty-overlay');
+        socket.send('\x1b[H\x1b_Ga=T,f=32,i=44,s=1,v=1,z=1,C=1,q=2,m=0;/wAA/w==\x1b\\');
+        await overlay.waitFor();
+        socket.send('\x1b[H\x1b_Ga=T,f=32,i=45,s=1,v=1,z=-1,C=1,q=2,m=0;AAD//w==\x1b\\');
+        await native.waitFor();
+        assert.equal(await overlay.evaluate(canvas => canvas.clientWidth), 1);
+        assert(await overlay.evaluate(canvas => Number(canvas.style.zIndex))
+            > await native.evaluate(canvas => Number(canvas.style.zIndex)));
+        socket.send('\x1b_Ga=d,d=i,i=44\x1b\\');
+        await overlay.waitFor({ state: 'detached' });
+        assert(await native.isVisible());
+        socket.send('\x1b_Ga=d,d=i,i=45\x1b\\');
+        await native.waitFor({ state: 'detached' });
+    });
+
     await t.test('preserve native Kitty pixel size and placement across text repaints', async () => {
         const pixels = Buffer.alloc(13 * 7 * 4, Buffer.from([255, 0, 0, 255]));
         socket.send('\x1b[3;4H\x1b_Ga=T,f=32,i=43,p=1,s=13,v=7,z=-1,C=1,q=2,m=0;'

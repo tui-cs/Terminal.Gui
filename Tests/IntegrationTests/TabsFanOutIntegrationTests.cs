@@ -21,25 +21,6 @@ public class TabsFanOutIntegrationTests (ITestOutputHelper outputHelper) : Tests
 {
     private readonly TextWriter _out = new TestOutputWriter (outputHelper);
 
-    /// <summary>
-    ///     A <see cref="Code"/> that registers <see cref="Command.ScrollDown"/> /
-    ///     <see cref="Command.ScrollUp"/> so <see cref="Key.PageDown"/> / <see cref="Key.PageUp"/>
-    ///     drive vertical scrolling through the normal command pipeline. Used only by this test —
-    ///     <see cref="Code"/> doesn't expose <c>AddCommand</c> publicly, so a subclass is the
-    ///     simplest way to wire a real input → scroll path without modifying production code.
-    /// </summary>
-    private sealed class ScrollableCode : Code
-    {
-        public ScrollableCode ()
-        {
-            AddCommand (Command.ScrollDown, () => ScrollVertical (1));
-            AddCommand (Command.ScrollUp, () => ScrollVertical (-1));
-
-            KeyBindings.Add (Key.PageDown, Command.ScrollDown);
-            KeyBindings.Add (Key.PageUp, Command.ScrollUp);
-        }
-    }
-
     private sealed class Counters
     {
         public int SubViewsLaidOut;
@@ -78,11 +59,11 @@ public class TabsFanOutIntegrationTests (ITestOutputHelper outputHelper) : Tests
         const int TabCount = 4;
 
         Tabs tabs = new () { Width = Dim.Fill (), Height = Dim.Fill () };
-        ScrollableCode [] codes = new ScrollableCode [TabCount];
+        Code [] codes = new Code [TabCount];
 
         for (var i = 0; i < TabCount; i++)
         {
-            codes [i] = new ScrollableCode
+            codes [i] = new Code
             {
                 Title = $"Tab{i + 1}",
                 Text = MakeText ($"Tab{i + 1} line", 80),
@@ -113,7 +94,7 @@ public class TabsFanOutIntegrationTests (ITestOutputHelper outputHelper) : Tests
         tabs.ClearedViewport += (_, _) => tabsContainer.ClearedViewport++;
         tabs.DrawingText += (_, _) => tabsContainer.DrawingText++;
 
-        ScrollableCode active = codes [0];
+        Code active = codes [0];
 
         using AppTestHelper helper = With.A<Window> (60, 20, driverName, _out)
                                          .Add (tabs)

@@ -312,8 +312,9 @@ public class RuneTests
 
     [Theory]
     [InlineData (0x0000001F, 0x241F)]
-    [InlineData (0x0000007F, 0x247F)]
-    [InlineData (0x0000009F, 0x249F)]  // C1 control → +0x2400 offset for distinct visual
+    [InlineData (0x0000007F, 0x2421)]  // DEL → ␡
+    [InlineData (0x00000080, 0x2426)]  // First C1 control → ␦
+    [InlineData (0x0000009F, 0x2426)]  // Last C1 control → ␦
     [InlineData (0x0001001A, 0x1001A)]
     public void MakePrintable_Converts_Control_Chars_To_Proper_Unicode (int code, int expected)
     {
@@ -366,7 +367,7 @@ public class RuneTests
     public void Rune_Exceptions_Integers (int code) { Assert.Throws<ArgumentOutOfRangeException> (() => new Rune (code)); }
 
     [Theory]
-    // Control characters (should be mapped to Control Pictures via +U+2400 offset)
+    // C0 controls (should be mapped to Control Pictures via +U+2400 offset)
     [InlineData ('\u0000', 0x2400)]  // NULL → ␀
     [InlineData ('\u0009', 0x2409)]  // TAB → ␉
     [InlineData ('\u000A', 0x240A)]  // LF → ␊
@@ -387,6 +388,27 @@ public class RuneTests
 
         // Assert
         Assert.Equal (expectedCodePoint, result.Value);
+    }
+
+    // Claude Code - Opus 5.6
+    [Fact]
+    public void MakePrintable_Every_Control_Is_Printable_One_Column_And_Matches_String_Overload ()
+    {
+        for (var code = 0; code <= 0x9F; code++)
+        {
+            Rune rune = new (code);
+
+            if (!Rune.IsControl (rune))
+            {
+                continue;
+            }
+
+            Rune printable = rune.MakePrintable ();
+
+            Assert.False (Rune.IsControl (printable));
+            Assert.Equal (1, printable.GetColumns ());
+            Assert.Equal (printable.ToString (), rune.ToString ().MakePrintable ());
+        }
     }
 
     [Fact]

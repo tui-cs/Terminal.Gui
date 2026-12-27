@@ -1193,4 +1193,25 @@ public class GetViewsAtLocationTests
         Assert.Equal (root, result [0]);
         Assert.Equal (enabledSub, result [1]);
     }
+
+    // Claude Code - claude-opus-5-6
+    [Fact]
+    public void ExcludesSubView_WhenPointIsOutsideSuperViewViewport ()
+    {
+        TestView root = new (0, 0, 20, 20);
+        View superView = new () { X = 2, Y = 2, Width = 10, Height = 10, BorderStyle = LineStyle.Single };
+        View oversized = new () { Width = 40, Height = 40 };
+        superView.Add (oversized);
+        root.Add (superView);
+
+        // Inside the Viewport of superView
+        Assert.Contains (oversized, View.GetViewsAtLocation (root, new Point (5, 5)));
+
+        // On the Border of superView, where oversized is clipped
+        List<View?> result = View.GetViewsAtLocation (root, new Point (11, 5));
+        Assert.Contains (superView, result);
+        Assert.DoesNotContain (oversized, result);
+
+        root.Dispose ();
+    }
 }
