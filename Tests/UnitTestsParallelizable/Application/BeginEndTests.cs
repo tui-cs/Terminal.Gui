@@ -12,6 +12,27 @@ public class ApplicationImplBeginEndTests (ITestOutputHelper output)
 {
     private readonly ITestOutputHelper _output = output;
 
+    [Fact]
+    public void End_ClearsDialogOutsideRestoredRunnable ()
+    {
+        using IApplication app = Application.Create ();
+        app.Init (DriverRegistry.Names.ANSI);
+        using Runnable header = new ();
+        header.Height = 2;
+        header.Text = "Header";
+        using Dialog dialog = new ();
+        dialog.Text = "Dismiss me";
+        SessionToken outer = app.Begin (header)!;
+        SessionToken modal = app.Begin (dialog)!;
+        app.LayoutAndDraw ();
+        Assert.Contains ("Dismiss me", app.Driver!.ToString ());
+        app.End (modal);
+        app.LayoutAndDraw ();
+        Assert.DoesNotContain ("Dismiss me", app.Driver.ToString ());
+        Assert.Contains ("Header", app.Driver.ToString ());
+        app.End (outer);
+    }
+
 
     [Fact]
     public void Init_Begin_End_Cleans_Up ()
