@@ -10,6 +10,44 @@ namespace ViewsTests;
 /// </summary>
 public class CharMapTests : TestDriverBase
 {
+    [Theory]
+    [InlineData (0xFD50)]
+    [InlineData (0x4E00)]
+    [RequiresUnreferencedCode ("AOT")]
+    [RequiresDynamicCode ("AOT")]
+    public void Draw_SkipsPartialColumnBeforeVerticalScrollBar (int rowStart)
+    {
+        IDriver driver = CreateTestDriver (80, 25);
+        driver.Clip = new Region (driver.Screen);
+        using CharMap map = new ();
+        map.Driver = driver;
+        map.Width = 41;
+        map.Height = 10;
+        map.BeginInit ();
+        map.EndInit ();
+        map.LayoutSubViews ();
+        // The map omits the UTF-16 surrogate rows.
+        int visibleRow = (rowStart >= 0xE000 ? rowStart - 0x800 : rowStart) / 16;
+        map.Viewport = map.Viewport with { Y = visibleRow };
+        map.Draw ();
+
+        Assert.True (map.VerticalScrollBar.Visible);
+        Assert.Equal (40, map.Viewport.Width);
+        Assert.Equal ("9", driver.Contents! [0, 36].Grapheme);
+        Assert.Equal (" ", driver.Contents [0, 39].Grapheme);
+        Assert.Equal (new Rune (rowStart + 9).ToString (), driver.Contents! [1, 36].Grapheme);
+        Assert.Equal (" ", driver.Contents [1, 39].Grapheme);
+
+        map.SelectedCodePoint = rowStart + 9;
+        map.NewKeyDownEvent (Key.CursorRight);
+        driver.Clip = new Region (driver.Screen);
+        map.Draw ();
+
+        Assert.Equal (1, map.Viewport.X);
+        Assert.Equal ("a", driver.Contents [0, 38].Grapheme);
+        Assert.Equal (new Rune (rowStart + 10).ToString (), driver.Contents [1, 38].Grapheme);
+    }
+
     // Codex - GPT-6.1
     [Theory]
     [InlineData (0xD7FF, 0xD800, 0xE000)]
