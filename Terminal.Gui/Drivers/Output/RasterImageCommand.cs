@@ -104,6 +104,9 @@ public class RasterImageCommand
     /// </summary>
     internal bool NeedsTransparentCellClear { get; set; }
 
+    // Used only until the next repaint to find cells exposed by a moving occluder.
+    internal Region? PreviousClip { get; set; }
+
     internal bool WasComposited { get; set; }
 
     internal RasterImageCommand CopyForFrame () => (RasterImageCommand)MemberwiseClone ();

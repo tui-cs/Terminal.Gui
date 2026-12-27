@@ -329,6 +329,15 @@ public class OutputBufferImpl : IOutputBuffer
             {
                 MarkRasterImageCellsClean (command);
                 command.NeedsTransparentCellClear = ClearCellsUnderRasterImage (command);
+
+                // ImageView may already have replaced dialog text with transparent blanks
+                // in the buffer. The terminal still has the text in newly exposed cells.
+                if (index >= 0 && _rasterImages [index] is { RenderAfterText: false } previous
+                    && previous.DestinationCells == command.DestinationCells && previous.Clip is { } oldClip
+                    && !oldClip.Equals (command.Clip))
+                {
+                    command.PreviousClip = oldClip;
+                }
             }
 
             if (index >= 0)
