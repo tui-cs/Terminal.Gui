@@ -1063,7 +1063,7 @@ public partial class View // Keyboard APIs
             return true;
         }
 
-        bool? handled = InvokeCommandsBoundToHotKey (key);
+        bool? handled = HasFocus && key.IsAlt ? InvokeNextCommandsBoundToHotKey (key) : InvokeCommandsBoundToHotKey (key);
 
         if (handled is true)
         {
@@ -1421,17 +1421,9 @@ public partial class View // Keyboard APIs
         bool? handled = null;
 
         // Process this View
-        if (HotKeyBindings.TryGet (hotKey, out KeyBinding binding))
+        if (InvokeOwnCommandsBoundToHotKey (hotKey))
         {
-            if (binding.Key is null || binding.Key == Key.Empty)
-            {
-                binding.Key = hotKey;
-            }
-
-            if (InvokeCommands (binding.Commands, binding with { Source = new WeakReference<View> (this) }) is true)
-            {
-                return true;
-            }
+            return true;
         }
 
         // Now, process any HotKey bindings in the subviews
@@ -1451,6 +1443,146 @@ public partial class View // Keyboard APIs
         }
 
         return false;
+    }
+
+    /// <summary>
+    ///     Invokes the commands bound to <paramref name="hotKey"/> on this view only.
+    /// </summary>
+    /// <param name="hotKey">The hotkey that was pressed.</param>
+    /// <returns><see langword="true"/> if a command was invoked and handled.</returns>
+    private bool InvokeOwnCommandsBoundToHotKey (Key hotKey)
+    {
+        if (!HotKeyBindings.TryGet (hotKey, out KeyBinding binding))
+        {
+            return false;
+        }
+
+        if (binding.Key is null || binding.Key == Key.Empty)
+        {
+            binding.Key = hotKey;
+        }
+
+        return InvokeCommands (binding.Commands, binding with { Source = new WeakReference<View> (this) }) is true;
+    }
+
+    // Set on the root of the hotkey scope: the last hotkey pressed, the view that had focus, and the view the hotkey reached.
+    private (Key HotKey, WeakReference<View> From, WeakReference<View> Reached)? _lastHotKeyCycle;
+
+    /// <summary>
+    ///     Invokes the commands bound to <paramref name="hotKey"/> on the next view that shares it, starting after the
+    ///     most focused view and wrapping around. Views that already have focus come last.
+    /// </summary>
+    /// <remarks>
+    ///     Called for each view in the focus chain, from the most focused view up. The first one that has a binding for
+    ///     <paramref name="hotKey"/>, on itself or on a SubView, searches the whole scope (see
+    ///     <see cref="GetHotKeyScope"/>). The views above it then only process their own bindings, so no view is asked twice.
+    /// </remarks>
+    /// <param name="hotKey">The hotkey that was pressed.</param>
+    /// <returns><see langword="true"/> if a command was invoked and handled.</returns>
+    private bool InvokeNextCommandsBoundToHotKey (Key hotKey)
+    {
+        if (!Enabled || !Visible)
+        {
+            return false;
+        }
+
+        bool alreadySearched = Focused is { } && Focused.GetHotKeyViews ().Any (HasBinding);
+
+        if (!alreadySearched && GetHotKeyViews ().Any (HasBinding) && InvokeNextInScope ())
+        {
+            return true;
+        }
+
+        return InvokeOwnCommandsBoundToHotKey (hotKey);
+
+        bool HasBinding (View view) => view.HotKeyBindings.TryGet (hotKey, out _);
+
+        bool InvokeNextInScope ()
+        {
+            View scope = GetHotKeyScope ();
+            View from = scope.MostFocused ?? this;
+            List<View> views = [.. scope.GetHotKeyViews ()];
+            int start = views.IndexOf (GetCycleStart (scope, from)) + 1;
+
+            foreach (View view in views.Skip (start).Concat (views.Take (start)).Where (HasBinding))
+            {
+                // A command invoked by an earlier view may have changed the state of this one
+                if (view.HasFocus || !view.Enabled || !view.Visible)
+                {
+                    continue;
+                }
+
+                if (!view.InvokeOwnCommandsBoundToHotKey (hotKey))
+                {
+                    continue;
+                }
+
+                scope._lastHotKeyCycle = (hotKey, new (from), new (view));
+
+                return true;
+            }
+
+            return false;
+        }
+
+        // Some views don't keep focus when their hotkey is pressed (e.g. CanFocus is false, or a menu that closes).
+        // If focus is still where it was, continue after the view reached last; otherwise the views after it would
+        // never be reached.
+        View GetCycleStart (View scope, View from)
+        {
+            if (scope._lastHotKeyCycle is not { } last || last.HotKey != hotKey)
+            {
+                return from;
+            }
+
+            if (!last.From.TryGetTarget (out View? lastFrom) || lastFrom != from || !last.Reached.TryGetTarget (out View? reached))
+            {
+                return from;
+            }
+
+            return scope.GetHotKeyViews ().Contains (reached) ? reached : from;
+        }
+    }
+
+    /// <summary>
+    ///     Gets the view whose hierarchy is searched for views that share a hotkey. Menus and popovers are scopes of
+    ///     their own, so that a hotkey pressed in a menu selects one of its items.
+    /// </summary>
+    private View GetHotKeyScope ()
+    {
+        View scope = this;
+
+        while (scope is not (Menu or IPopoverView))
+        {
+            View? superViewOrParent = (scope as AdornmentView)?.Adornment?.Parent ?? scope.SuperView;
+
+            if (superViewOrParent is null)
+            {
+                break;
+            }
+
+            scope = superViewOrParent;
+        }
+
+        return scope;
+    }
+
+    /// <summary>
+    ///     Gets this view and all views below it that can process hotkeys, in the order they are searched.
+    /// </summary>
+    private IEnumerable<View> GetHotKeyViews ()
+    {
+        if (!Enabled || !Visible)
+        {
+            yield break;
+        }
+
+        yield return this;
+
+        foreach (View view in GetSubViews (includePadding: true, includeBorder: true).SelectMany (subView => subView.GetHotKeyViews ()))
+        {
+            yield return view;
+        }
     }
 
     #endregion Key Bindings

@@ -84,6 +84,12 @@ A **HotKey** is a key press that selects a visible UI item. For selecting items 
 
 By default, the `Text` of a <xref:Terminal.Gui.ViewBase.View> is used to determine the <xref:Terminal.Gui.ViewBase.View.HotKey> by looking for the first occurrence of the `HotKeySpecifier` (which is underscore (`_`) by default). The character following the underscore is the <xref:Terminal.Gui.ViewBase.View.HotKey>. If the `HotKeySpecifier` is not found in `Text`, the first character of `Text` is used as the <xref:Terminal.Gui.ViewBase.View.HotKey>. The `Text` of a <xref:Terminal.Gui.ViewBase.View> can be changed at runtime, and the <xref:Terminal.Gui.ViewBase.View.HotKey> will be updated accordingly. @"Terminal.Gui.View.HotKey" is `virtual` enabling this behavior to be customized.
 
+#### Sharing a HotKey
+
+Several views can have the same <xref:Terminal.Gui.ViewBase.View.HotKey>. Each press of `Alt` plus the HotKey invokes the next visible and enabled view that has it, starting after the focused view and wrapping around. Only one view is invoked per press. Pressing the key without `Alt` does not cycle. While focus is in a menu, only that menu's items are searched.
+
+To keep a shared HotKey while a view has focus, handle the key in that view's <xref:Terminal.Gui.ViewBase.View.KeyDown> event, or add the key to its `KeyBindings`. To always reach a view with one press, give it a HotKey that no other view uses. Setting `Handled` to `true` in <xref:Terminal.Gui.ViewBase.View.HandlingHotKey> declines the HotKey, and the next view that has it is tried.
+
 ### AssignHotKeys
 
 <xref:Terminal.Gui.ViewBase.View.AssignHotKeys> is `bool?` and defaults to `null`.
