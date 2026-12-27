@@ -600,15 +600,13 @@ public class CharMap : View, IDesignable, IValue<Rune>
             decResponse = getCodePointError;
         }
 
-        var title = $"{ToCamelCase (name!)} - {new Rune (SelectedCodePoint)} U+{SelectedCodePoint:x5}";
-
         Button copyGlyph = new () { Text = Strings.charMapCopyGlyph };
         Button copyCodepoint = new () { Text = Strings.charMapCopyCP };
         Button cancel = new () { Text = Strings.btnCancel };
 
         using Dialog dlg = new ();
         dlg.Buttons = [copyGlyph, copyCodepoint, cancel];
-        dlg.Title = title;
+        dlg.Title = GetDetailsTitle (name, SelectedCodePoint);
 
         var rune = (Rune)SelectedCodePoint;
         Label label = new () { Text = "IsAscii: ", X = 0, Y = 0 };
@@ -655,13 +653,8 @@ public class CharMap : View, IDesignable, IValue<Rune>
 
         label = new Label { Text = "Category: ", X = 0, Y = Pos.Bottom (label) };
         dlg.Add (label);
-        Span<char> utf16 = stackalloc char [2];
 
-        // Get the bidi class for the first code unit
-        // For most bidi characters, the first code unit is sufficient
-        UnicodeCategory category = CharUnicodeInfo.GetUnicodeCategory (utf16 [0]);
-
-        label = new Label { Text = $"{category}", X = Pos.Right (label), Y = Pos.Top (label) };
+        label = new Label { Text = $"{GetDetailsCategory (SelectedCodePoint)}", X = Pos.Right (label), Y = Pos.Top (label) };
         dlg.Add (label);
 
         label = new Label
@@ -698,6 +691,24 @@ public class CharMap : View, IDesignable, IValue<Rune>
                 break;
         }
     }
+
+    /// <summary>Gets the title of the details dialog for a code point.</summary>
+    /// <param name="name">The Unicode name of the code point, or empty if it could not be retrieved.</param>
+    /// <param name="codePoint">The code point.</param>
+    /// <returns>The title.</returns>
+    internal static string GetDetailsTitle (string? name, int codePoint)
+    {
+        // A raw control character corrupts the title: line breaks and tabs are reformatted, and the others are measured
+        // as 0 columns but drawn as 1.
+        var glyph = $"{new Rune (codePoint).MakePrintable ()} U+{codePoint:x5}";
+
+        return string.IsNullOrEmpty (name) ? glyph : $"{ToCamelCase (name)} - {glyph}";
+    }
+
+    /// <summary>Gets the Unicode category shown in the details dialog for a code point.</summary>
+    /// <param name="codePoint">The code point.</param>
+    /// <returns>The category.</returns>
+    internal static UnicodeCategory GetDetailsCategory (int codePoint) => CharUnicodeInfo.GetUnicodeCategory (codePoint);
 
     #endregion Details Dialog
 
