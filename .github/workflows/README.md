@@ -70,8 +70,10 @@ The repository uses multiple GitHub Actions workflows. What runs and when:
 
 ### 6) Build and publish API docs (`.github/workflows/api-docs.yml`)
 
-- **Triggers**: push to `develop`, and `workflow_dispatch`
-- Builds DocFX site on Windows and deploys to GitHub Pages
+- **Triggers**: push to `main` or `develop`, and `workflow_dispatch`
+- Builds the DocFX site on Windows for every trigger
+- Deploys to GitHub Pages only on a push to `main`, which happens when a release PR is merged, so the published docs match the latest release (including Beta and RC releases)
+- The `github-pages` environment must list `main` as an allowed deployment branch (Settings → Environments → `github-pages`)
 
 
 ### Replicating CI Locally

@@ -89,7 +89,7 @@ All workflows are in [`.github/workflows/`](../.github/workflows/):
 | **[publish.yml](../.github/workflows/publish.yml)** | Push to `develop`, or `v*` tags | Builds Release config, packs, and publishes to NuGet.org |
 | **[build-validation.yml](../.github/workflows/build-validation.yml)** | Push/PR to `main` or `develop` | Builds all configurations to validate compilation |
 | **[unit-tests.yml](../.github/workflows/unit-tests.yml)** | Push/PR to `main` or `develop` | Runs all unit tests |
-| **[api-docs.yml](../.github/workflows/api-docs.yml)** | Push to `develop` | Builds and deploys API docs to GitHub Pages |
+| **[api-docs.yml](../.github/workflows/api-docs.yml)** | Push to `main` or `develop` | Builds the API docs; deploys them to GitHub Pages from `main` only |
 | **[codeql-analysis.yml](../.github/workflows/codeql-analysis.yml)** | Push/PR to `main` or `develop` | CodeQL security analysis |
 | **[integration-tests.yml](../.github/workflows/integration-tests.yml)** | Push/PR to `main` or `develop` | Integration tests |
 | **[stress-tests.yml](../.github/workflows/stress-tests.yml)** | Push/PR to `main` or `develop` | Stress tests |
@@ -129,7 +129,7 @@ dotnet build Terminal.Gui/Terminal.Gui.csproj -c Release
 
 - **Live docs**: [tui-cs.github.io/Terminal.Gui](https://tui-cs.github.io/Terminal.Gui)
 - **DocFX source**: [`docfx/`](../docfx/) — see [`docfx/README.md`](../docfx/README.md) for local generation
-- **API docs** are auto-deployed to GitHub Pages on every push to `develop`
+- **API docs** are auto-deployed to GitHub Pages when a release is merged into `main`; pushes to `develop` only validate the docs build
 
 ## Contributing
 
