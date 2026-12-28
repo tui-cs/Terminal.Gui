@@ -88,10 +88,13 @@ public abstract class InputProcessorImpl<TInputRecord> : IInputProcessor, IDispo
                                              if (normalizedKeyEvent.EventType == KeyEventType.Release)
                                              {
                                                  RaiseKeyUpEvent (normalizedKeyEvent);
+
+                                                 return;
                                              }
-                                             else
+
+                                             foreach (Key key in SplitAssociatedText (normalizedKeyEvent))
                                              {
-                                                 RaiseKeyDownEvent (normalizedKeyEvent);
+                                                 RaiseKeyDownEvent (key);
                                              }
                                          };
 
@@ -233,6 +236,36 @@ public abstract class InputProcessorImpl<TInputRecord> : IInputProcessor, IDispo
     /// <param name="keyEvent">The parsed key event.</param>
     /// <returns>The key event to forward.</returns>
     private protected virtual Key OnKeyboardEventParsed (AnsiKeyboardParserPattern pattern, Key keyEvent) => OnKeyboardEventParsed (keyEvent);
+
+    /// <summary>
+    ///     Splits a key event whose <see cref="Key.AssociatedText"/> has several graphemes into one key event per
+    ///     grapheme, as if each had been typed. Terminals that support the kitty keyboard protocol can send a word picked
+    ///     in an input method as the text of a single key event, but views handle one grapheme per key event.
+    /// </summary>
+    /// <param name="keyEvent">The parsed key event.</param>
+    /// <returns>
+    ///     <paramref name="keyEvent"/> if there is nothing to split; otherwise one key per grapheme. These don't keep the
+    ///     original key code: it's the key that picked the text (e.g. Space), so its bindings must not be invoked.
+    /// </returns>
+    private static IEnumerable<Key> SplitAssociatedText (Key keyEvent)
+    {
+        if (keyEvent.IsAlt || keyEvent.IsCtrl)
+        {
+            return [keyEvent];
+        }
+
+        string [] graphemes = [.. GraphemeHelper.GetGraphemes (keyEvent.AssociatedText)];
+
+        return graphemes.Length < 2 ? [keyEvent] : graphemes.Select (ToKey);
+
+        Key ToKey (string grapheme)
+        {
+            // A grapheme with several runes has no key code
+            Key key = Rune.TryGetRuneAt (grapheme, 0, out Rune rune) && rune.Utf16SequenceLength == grapheme.Length ? new (rune.Value) : new ();
+
+            return new (key) { AssociatedText = grapheme, EventType = keyEvent.EventType };
+        }
+    }
 
     /// <summary>
     ///     Gives derived processors a chance to suppress keydown events that come from fallback stream processing
