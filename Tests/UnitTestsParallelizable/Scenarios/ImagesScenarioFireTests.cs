@@ -68,6 +68,11 @@ public class ImagesScenarioFireTests
                                     renderer.Value = CheckState.Checked;
                                 }
 
+                                // Render the scenario's own picture right away. In the background, it would only be ready
+                                // before the test ends on a slow machine.
+                                CheckBox asyncRendering = app.TopRunnableView.SubViews.OfType<CheckBox> ().Single (box => box.Text == "Async rendering");
+                                asyncRendering.Value = CheckState.UnChecked;
+
                                 Assert.Empty (FireTimers ());
                                 startFire.InvokeCommand (Command.Accept);
                                 fireTimer = Assert.Single (FireTimers ());
@@ -107,10 +112,13 @@ public class ImagesScenarioFireTests
                                                  return;
                                              }
 
-                                             RasterImageCommand raster = Assert.Single (driver.GetOutputBuffer ().GetRasterImages (),
-                                                                                         image => !image.RenderAfterText && image.DestinationCells.Contains (position));
                                              Assert.True (frame.Clip!.Contains (position.X, position.Y));
-                                             Assert.True (raster.Clip!.Contains (position.X, position.Y));
+
+                                             // The picture in the hidden tab covers this position too, but it's clipped out.
+                                             Assert.Single (driver.GetOutputBuffer ().GetRasterImages (),
+                                                            image => !image.RenderAfterText
+                                                                     && image.DestinationCells.Contains (position)
+                                                                     && image.Clip!.Contains (position.X, position.Y));
                                              Assert.Contains (useKitty ? "\u001b_Ga=T" : "\u001bP0;", output.GetLastOutput ());
 
                                              // Kitty uses the simulation's pixel array directly. Each restart
