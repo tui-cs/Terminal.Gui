@@ -191,6 +191,9 @@ public class DropDownList : TextField
         AddCommand (Command.Up, MoveSelectionUp);
         AddCommand (Command.Down, MoveSelectionDown);
 
+        // On macOS, TextField uses this key to go to the end of the text. Here it toggles the list on every platform.
+        KeyBindings.Remove (Key.CursorDown.WithAlt);
+
         // Apply layered key bindings (base View layer + DropDownList-specific layer)
         ApplyKeyBindings (View.DefaultKeyBindings, DefaultKeyBindings);
 

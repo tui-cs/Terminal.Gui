@@ -22,27 +22,46 @@ public partial class TextField
         [Command.Left] = Bind.All (Key.B.WithCtrl),
         [Command.Right] = Bind.All (Key.F.WithCtrl),
 
+        // The Alt (Option) keys below are the macOS conventions. The system takes Ctrl with the arrow keys there, and
+        // many Mac keyboards have no Home and End keys.
+
         // Additional LeftStart key (Ctrl+Home; base already has Home)
-        [Command.LeftStart] = Bind.All (Key.Home.WithCtrl),
+        [Command.LeftStart] = Bind.AllPlus (Key.Home.WithCtrl, macos: [Key.CursorUp.WithAlt]),
 
         // Additional RightEnd keys (Ctrl+End, Ctrl+E; base already has End)
-        [Command.RightEnd] = Bind.All (Key.End.WithCtrl, Key.E.WithCtrl),
+        [Command.RightEnd] = new () { All = [Key.End.WithCtrl, Key.E.WithCtrl], Macos = [Key.CursorDown.WithAlt] },
 
         // Additional extend keys (CursorUp/CursorDown with Shift; base has CursorLeft/CursorRight with Shift)
         [Command.LeftExtend] = Bind.All (Key.CursorUp.WithShift),
         [Command.RightExtend] = Bind.All (Key.CursorDown.WithShift),
 
         // Additional LeftStartExtend keys (base already has Shift+Home)
-        [Command.LeftStartExtend] = Bind.All (Key.Home.WithCtrl.WithShift, Key.A.WithCtrl.WithShift),
+        [Command.LeftStartExtend] = new ()
+        {
+            All = [Key.Home.WithCtrl.WithShift, Key.A.WithCtrl.WithShift],
+            Macos = [Key.CursorUp.WithAlt.WithShift]
+        },
 
         // Additional RightEndExtend keys (base already has Shift+End)
-        [Command.RightEndExtend] = Bind.All (Key.End.WithCtrl.WithShift, Key.E.WithCtrl.WithShift),
+        [Command.RightEndExtend] = new ()
+        {
+            All = [Key.End.WithCtrl.WithShift, Key.E.WithCtrl.WithShift],
+            Macos = [Key.CursorDown.WithAlt.WithShift]
+        },
 
         // Word navigation
-        [Command.WordLeft] = Bind.All (Key.CursorLeft.WithCtrl, Key.CursorUp.WithCtrl),
-        [Command.WordRight] = Bind.All (Key.CursorRight.WithCtrl, Key.CursorDown.WithCtrl),
-        [Command.WordLeftExtend] = Bind.All (Key.CursorLeft.WithCtrl.WithShift, Key.CursorUp.WithCtrl.WithShift),
-        [Command.WordRightExtend] = Bind.All (Key.CursorRight.WithCtrl.WithShift, Key.CursorDown.WithCtrl.WithShift),
+        [Command.WordLeft] = new () { All = [Key.CursorLeft.WithCtrl, Key.CursorUp.WithCtrl], Macos = [Key.CursorLeft.WithAlt] },
+        [Command.WordRight] = new () { All = [Key.CursorRight.WithCtrl, Key.CursorDown.WithCtrl], Macos = [Key.CursorRight.WithAlt] },
+        [Command.WordLeftExtend] = new ()
+        {
+            All = [Key.CursorLeft.WithCtrl.WithShift, Key.CursorUp.WithCtrl.WithShift],
+            Macos = [Key.CursorLeft.WithAlt.WithShift]
+        },
+        [Command.WordRightExtend] = new ()
+        {
+            All = [Key.CursorRight.WithCtrl.WithShift, Key.CursorDown.WithCtrl.WithShift],
+            Macos = [Key.CursorRight.WithAlt.WithShift]
+        },
 
         // Kill commands
         [Command.CutToEndOfLine] = Bind.All (Key.K.WithCtrl),
