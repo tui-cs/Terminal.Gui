@@ -11,7 +11,10 @@ namespace Terminal.Gui.Drivers;
 /// </summary>
 public class CsiCursorPattern : AnsiKeyboardParserPattern
 {
-    private readonly Regex _pattern = new (@"^\u001b\[(?:1;(\d+(?::\d+)*))?([A-DFHPQRSZ])$");
+    // ESC [ 1 ; modifiers ; text <letter>. Some terminals report text for these keys (e.g. Rio on macOS sends the
+    // private-use character of the key). The keys never type text, so it's accepted but not captured. The modifiers can
+    // be empty only when followed by text.
+    private readonly Regex _pattern = new (@"^\u001b\[(?:1;(?:(\d+(?::\d+)*)|(?=;))(?:;\d+(?::\d+)*)?)?([A-DFHPQRSZ])$");
 
     private readonly Dictionary<char, Key> _cursorMap = new ()
     {

@@ -10,7 +10,11 @@ namespace Terminal.Gui.Drivers;
 /// </summary>
 public class CsiKeyPattern : AnsiKeyboardParserPattern
 {
-    private readonly Regex _pattern = new (@"^\u001b\[(\d+)(?:;(\d+(?::\d+)*))?~$");
+    // ESC [ key ; modifiers ; text ~. Some terminals report text for these keys (e.g. Rio on macOS sends the
+    // private-use character of the key). The keys never type text, so it's accepted but not captured. The modifiers can
+    // be empty only when followed by text. ESC [ 27 ; modifiers ; code ~ is excluded because it's xterm's
+    // modifyOtherKeys format, where the last field is the key.
+    private readonly Regex _pattern = new (@"^\u001b\[(?!27;\d*;)(\d+)(?:;(?:(\d+(?::\d+)*)|(?=;))(?:;\d+(?::\d+)*)?)?~$");
 
     private readonly Dictionary<int, Key> _keyCodeMap = new ()
     {
