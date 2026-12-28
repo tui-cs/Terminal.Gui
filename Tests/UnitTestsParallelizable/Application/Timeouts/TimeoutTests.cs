@@ -8,6 +8,11 @@ namespace ApplicationTests.Timeout;
 ///     These tests verify that timeouts fire correctly, can be added/removed,
 ///     handle exceptions properly, and work with Application.Run() calls.
 /// </summary>
+/// <remarks>
+///     Tests that wait for a delay use <see cref="VirtualTimeProvider"/> and advance it on each iteration. With real
+///     time, the iteration limit can be reached before the delay ends, because other tests running in parallel can
+///     remove the main loop's throttling (<see cref="Application.MaximumIterationsPerSecond"/> is static).
+/// </remarks>
 [Collection ("Application Timer Tests")]
 public class TimeoutTests
 {
@@ -72,10 +77,12 @@ public class TimeoutTests
         }
     }
 
+    // Claude Code - claude-opus-5-6
     [Fact]
     public void AddTimeout_Exception_In_Callback_Propagates ()
     {
-        using IApplication app = Application.Create ();
+        VirtualTimeProvider time = new ();
+        using IApplication app = Application.Create (time);
         app.Init (DriverRegistry.Names.ANSI);
 
         var exceptionThrown = false;
@@ -108,11 +115,15 @@ public class TimeoutTests
         {
             iterations++;
 
-            // Safety stop if exception not thrown after many iterations
+            // The iteration limit only guards against a hang
             if (iterations > 1000 && !exceptionThrown)
             {
                 app.RequestStop ();
+
+                return;
             }
+
+            time.Advance (TimeSpan.FromMilliseconds (50));
         }
     }
 
@@ -149,18 +160,23 @@ public class TimeoutTests
         Assert.True (timeoutFired);
     }
 
+    // Claude Code - claude-opus-5-6
     [Fact]
     public void AddTimeout_From_Background_Thread_Fires ()
     {
-        using IApplication app = Application.Create ();
+        VirtualTimeProvider time = new ();
+        using IApplication app = Application.Create (time);
         app.Init (DriverRegistry.Names.ANSI);
 
         var timeoutFired = false;
-        using var taskCompleted = new ManualResetEventSlim (false);
+        using ManualResetEventSlim taskCompleted = new (false);
+        using ManualResetEventSlim loopStarted = new (false);
+        using ManualResetEventSlim invokeQueued = new (false);
 
         Task.Run (() =>
                   {
-                      Thread.Sleep (50); // Ensure we're on background thread
+                      // Call Invoke from this thread while the loop is running
+                      loopStarted.Wait (TestContext.Current.CancellationToken);
 
                       app.Invoke (() =>
                                   {
@@ -174,6 +190,7 @@ public class TimeoutTests
                                                           return false;
                                                       });
                                   });
+                      invokeQueued.Set ();
                   },
                   TestContext.Current.CancellationToken);
 
@@ -200,18 +217,31 @@ public class TimeoutTests
         {
             iterations++;
 
-            // Safety stop
+            if (iterations == 1)
+            {
+                // Don't count iterations until the background thread has called Invoke, however slow it is
+                loopStarted.Set ();
+                invokeQueued.Wait (TimeSpan.FromSeconds (30), TestContext.Current.CancellationToken);
+            }
+
+            // The iteration limit only guards against a hang
             if (iterations > 1000)
             {
                 app.RequestStop ();
+
+                return;
             }
+
+            time.Advance (TimeSpan.FromMilliseconds (100));
         }
     }
 
+    // Claude Code - claude-opus-5-6
     [Fact]
     public void AddTimeout_High_Frequency_All_Fire ()
     {
-        using IApplication app = Application.Create ();
+        VirtualTimeProvider time = new ();
+        using IApplication app = Application.Create (time);
         app.Init (DriverRegistry.Names.ANSI);
 
         const int TIMEOUT_COUNT = 50; // Reduced from 100 for performance
@@ -249,18 +279,24 @@ public class TimeoutTests
         {
             iterations++;
 
-            // Stop when all timeouts fired or safety limit reached
+            // Stop when all timeouts fired. The iteration limit only guards against a hang
             if (firedCount >= TIMEOUT_COUNT || iterations > 2000)
             {
                 app.RequestStop ();
+
+                return;
             }
+
+            time.Advance (TimeSpan.FromMilliseconds (5));
         }
     }
 
+    // Claude Code - claude-opus-5-6
     [Fact]
     public void Long_Running_Callback_Delays_Subsequent_Timeouts ()
     {
-        using IApplication app = Application.Create ();
+        VirtualTimeProvider time = new ();
+        using IApplication app = Application.Create (time);
         app.Init (DriverRegistry.Names.ANSI);
 
         var firstStarted = false;
@@ -272,7 +308,7 @@ public class TimeoutTests
                         () =>
                         {
                             firstStarted = true;
-                            Thread.Sleep (200); // Simulate long operation
+                            time.Advance (TimeSpan.FromMilliseconds (200)); // Simulate long operation
                             firstCompleted = true;
 
                             return false;
@@ -310,18 +346,24 @@ public class TimeoutTests
         {
             iterations++;
 
-            // Stop when both complete or safety limit
+            // Stop when both complete. The iteration limit only guards against a hang
             if ((firstCompleted && secondFired) || iterations > 2000)
             {
                 app.RequestStop ();
+
+                return;
             }
+
+            time.Advance (TimeSpan.FromMilliseconds (50));
         }
     }
 
+    // Claude Code - claude-opus-5-6
     [Fact]
     public void AddTimeout_Multiple_Fire_In_Order ()
     {
-        using IApplication app = Application.Create ();
+        VirtualTimeProvider time = new ();
+        using IApplication app = Application.Create (time);
         app.Init (DriverRegistry.Names.ANSI);
 
         List<int> executionOrder = new ();
@@ -371,11 +413,15 @@ public class TimeoutTests
         {
             iterations++;
 
-            // Stop after timeouts fire or max iterations (defensive)
+            // Stop when all timeouts fired. The iteration limit only guards against a hang
             if (executionOrder.Count == 3 || iterations > 1000)
             {
                 app.RequestStop ();
+
+                return;
             }
+
+            time.Advance (TimeSpan.FromMilliseconds (100));
         }
     }
 
