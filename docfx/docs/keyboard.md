@@ -504,6 +504,54 @@ When a view is created, key bindings are resolved in this order:
 
 At each layer, only commands supported by the view are bound, and keys already bound by a previous layer are skipped. This means user overrides take effect because they are applied last, after the default layers have established their bindings.
 
+## macOS Keys
+
+By default, macOS uses `Ctrl` with the arrow keys, `Home`, and `End` for its own shortcuts, so these keys never reach a terminal app. On macOS, the input layer translates the `Option` (`Alt`) keys below into the `Ctrl` keys that views use on every platform. Views don't need key bindings of their own for macOS.
+
+| Press on macOS | Views receive | Action in text views |
+|---|---|---|
+| `Option+Left` / `Option+Right` | `Ctrl+CursorLeft` / `Ctrl+CursorRight` | Move by word |
+| `Option+Up` / `Option+Down` | `Ctrl+Home` / `Ctrl+End` | Go to the start / end of the text |
+| `Option+Fn+Left` / `Option+Fn+Right` | `Ctrl+Home` / `Ctrl+End` | Go to the start / end of the text |
+
+Add `Shift` to any of these keys to select the text.
+
+These keys aren't translated. On keyboards without `Home`, `End`, `PageUp`, and `PageDown`, `Fn` with an arrow key sends them:
+
+| Press on macOS | Views receive | Action in text views |
+|---|---|---|
+| `Fn+Left` / `Fn+Right` | `Home` / `End` | Go to the start / end of the line |
+| `Fn+Up` / `Fn+Down` | `PageUp` / `PageDown` | Move by page |
+
+The translation has two effects on macOS:
+
+- `Option+Down` doesn't open a `DropDownList`. Use `Space` or `F4` instead.
+- A key binding for `Alt` with an arrow key, `Home`, or `End` is never invoked. Bind the `Ctrl` key that views receive instead.
+
+`Command` isn't supported as a modifier. Terminals often use `Command` with the arrow keys for their own shortcuts.
+
+### iTerm2
+
+To make the `Option` keys work, open **Settings > Profiles > Keys** and set the `Option` key that you use to **Esc+**.
+
+iTerm2 uses `Shift+PageUp` and `Shift+PageDown` to scroll its own window. To select by page in Terminal.Gui apps instead, add these entries in **Settings > Profiles > Keys > Key Mappings**, with the action **Send Escape Sequence**:
+
+| Shortcut | Escape sequence |
+|---|---|
+| `Shift+Fn+Up` | `[5;2~` |
+| `Shift+Fn+Down` | `[6;2~` |
+
+### Rio
+
+By default, Rio sends `Option+Left` and `Option+Right` as `Alt+B` and `Alt+F`. To make it send the arrow keys, add these lines to `~/.config/rio/config.toml` and restart Rio:
+
+```toml
+[keyboard]
+disable-ctlseqs-alt = false
+```
+
+The other keys work with Rio's default configuration.
+
 ## Keyboard Tracing
 
 For debugging keyboard event flow, use the `Trace` class from the `Terminal.Gui.Tracing` namespace:

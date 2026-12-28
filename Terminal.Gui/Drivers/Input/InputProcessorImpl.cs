@@ -52,6 +52,12 @@ public abstract class InputProcessorImpl<TInputRecord> : IInputProcessor, IDispo
     /// </summary>
     public CancellationTokenSource? ExternalCancellationTokenSource { get; set; }
 
+    /// <summary>
+    ///     Gets or sets whether keys go through <see cref="MacKeyTranslator"/> before they are raised. The default is
+    ///     <see langword="true"/> only on macOS. Tests set it to get the same result on every platform.
+    /// </summary>
+    internal bool TranslateMacKeys { get; set; } = OperatingSystem.IsMacOS ();
+
     #endregion
 
     #region Constructor
@@ -83,7 +89,7 @@ public abstract class InputProcessorImpl<TInputRecord> : IInputProcessor, IDispo
 
         Parser.KeyboardPatternMatched += (pattern, keyEvent) =>
                                          {
-                                             Key normalizedKeyEvent = OnKeyboardEventParsed (pattern, keyEvent);
+                                             Key normalizedKeyEvent = TranslateKey (OnKeyboardEventParsed (pattern, keyEvent));
 
                                              if (normalizedKeyEvent.EventType == KeyEventType.Release)
                                              {
@@ -214,8 +220,10 @@ public abstract class InputProcessorImpl<TInputRecord> : IInputProcessor, IDispo
             return;
         }
 
-        RaiseKeyDownEvent (key);
+        RaiseKeyDownEvent (TranslateKey (key));
     }
+
+    private Key TranslateKey (Key key) => TranslateMacKeys ? MacKeyTranslator.Translate (key) : key;
 
     /// <summary>
     ///     Called when the ANSI parser raises a keyboard event before it is forwarded to <see cref="KeyDown"/> or
