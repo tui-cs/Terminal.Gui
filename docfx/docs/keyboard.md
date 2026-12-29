@@ -524,6 +524,8 @@ These keys aren't translated. On keyboards without `Home`, `End`, `PageUp`, and 
 | `Fn+Left` / `Fn+Right` | `Home` / `End` | Go to the start / end of the line |
 | `Fn+Up` / `Fn+Down` | `PageUp` / `PageDown` | Move by page |
 
+To select the current line, press `Fn+Left`, then `Shift+Fn+Right`.
+
 The translation has two effects on macOS:
 
 - `Option+Down` doesn't open a `DropDownList`. Use `Space` or `F4` instead.
