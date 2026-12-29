@@ -1,7 +1,7 @@
 namespace DriverTests.Input;
 
 /// <summary>
-///     Tests that Option with the arrow keys, Home and End on macOS reaches the views as the Ctrl keys they already use.
+///     Tests that the macOS Option navigation keys reach the views as the keys they already use.
 /// </summary>
 [Trait ("Category", "Input")]
 public class MacKeyTranslatorTests
@@ -12,10 +12,10 @@ public class MacKeyTranslatorTests
     [InlineData (KeyCode.CursorRight | KeyCode.AltMask, KeyCode.CursorRight | KeyCode.CtrlMask)]
     [InlineData (KeyCode.CursorLeft | KeyCode.AltMask | KeyCode.ShiftMask, KeyCode.CursorLeft | KeyCode.CtrlMask | KeyCode.ShiftMask)]
     [InlineData (KeyCode.CursorRight | KeyCode.AltMask | KeyCode.ShiftMask, KeyCode.CursorRight | KeyCode.CtrlMask | KeyCode.ShiftMask)]
-    [InlineData (KeyCode.Home | KeyCode.AltMask, KeyCode.Home | KeyCode.CtrlMask)]
-    [InlineData (KeyCode.End | KeyCode.AltMask, KeyCode.End | KeyCode.CtrlMask)]
-    [InlineData (KeyCode.Home | KeyCode.AltMask | KeyCode.ShiftMask, KeyCode.Home | KeyCode.CtrlMask | KeyCode.ShiftMask)]
-    [InlineData (KeyCode.End | KeyCode.AltMask | KeyCode.ShiftMask, KeyCode.End | KeyCode.CtrlMask | KeyCode.ShiftMask)]
+    [InlineData (KeyCode.Home | KeyCode.AltMask, KeyCode.Home)]
+    [InlineData (KeyCode.End | KeyCode.AltMask, KeyCode.End)]
+    [InlineData (KeyCode.Home | KeyCode.AltMask | KeyCode.ShiftMask, KeyCode.Home | KeyCode.ShiftMask)]
+    [InlineData (KeyCode.End | KeyCode.AltMask | KeyCode.ShiftMask, KeyCode.End | KeyCode.ShiftMask)]
     [InlineData (KeyCode.CursorUp | KeyCode.AltMask, KeyCode.Home | KeyCode.CtrlMask)]
     [InlineData (KeyCode.CursorDown | KeyCode.AltMask, KeyCode.End | KeyCode.CtrlMask)]
     [InlineData (KeyCode.CursorUp | KeyCode.AltMask | KeyCode.ShiftMask, KeyCode.Home | KeyCode.CtrlMask | KeyCode.ShiftMask)]

@@ -506,13 +506,13 @@ At each layer, only commands supported by the view are bound, and keys already b
 
 ## macOS Keys
 
-By default, macOS uses `Ctrl` with the arrow keys, `Home`, and `End` for its own shortcuts, so these keys never reach a terminal app. On macOS, the input layer translates the `Option` (`Alt`) keys below into the `Ctrl` keys that views use on every platform. Views don't need key bindings of their own for macOS.
+By default, macOS uses `Ctrl` with the arrow keys, `Home`, and `End` for its own shortcuts, so these keys never reach a terminal app. On macOS, the input layer translates the `Option` (`Alt`) keys below into the keys that views use on every platform. Views don't need key bindings of their own for macOS.
 
 | Press on macOS | Views receive | Action in text views |
 |---|---|---|
 | `Option+Left` / `Option+Right` | `Ctrl+CursorLeft` / `Ctrl+CursorRight` | Move by word |
 | `Option+Up` / `Option+Down` | `Ctrl+Home` / `Ctrl+End` | Go to the start / end of the text |
-| `Option+Fn+Left` / `Option+Fn+Right` | `Ctrl+Home` / `Ctrl+End` | Go to the start / end of the text |
+| `Option+Fn+Left` / `Option+Fn+Right` | `Home` / `End` | Go to the start / end of the line |
 | `Option+Fn+Up` / `Option+Fn+Down` | `PageUp` / `PageDown` | Move by page |
 
 Add `Shift` to any of these keys to select the text. To select by page in every terminal, use `Option+Shift+Fn+Up` or `Option+Shift+Fn+Down`. `Shift+Fn+Up` and `Shift+Fn+Down` do the same, unless the terminal uses them.
