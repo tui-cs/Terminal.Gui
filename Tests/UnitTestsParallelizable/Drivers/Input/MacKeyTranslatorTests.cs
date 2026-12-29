@@ -12,14 +12,10 @@ public class MacKeyTranslatorTests
     [InlineData (KeyCode.CursorRight | KeyCode.AltMask, KeyCode.CursorRight | KeyCode.CtrlMask)]
     [InlineData (KeyCode.CursorLeft | KeyCode.AltMask | KeyCode.ShiftMask, KeyCode.CursorLeft | KeyCode.CtrlMask | KeyCode.ShiftMask)]
     [InlineData (KeyCode.CursorRight | KeyCode.AltMask | KeyCode.ShiftMask, KeyCode.CursorRight | KeyCode.CtrlMask | KeyCode.ShiftMask)]
-    [InlineData (KeyCode.Home | KeyCode.AltMask, KeyCode.Home)]
-    [InlineData (KeyCode.End | KeyCode.AltMask, KeyCode.End)]
-    [InlineData (KeyCode.Home | KeyCode.AltMask | KeyCode.ShiftMask, KeyCode.Home | KeyCode.ShiftMask)]
-    [InlineData (KeyCode.End | KeyCode.AltMask | KeyCode.ShiftMask, KeyCode.End | KeyCode.ShiftMask)]
-    [InlineData (KeyCode.CursorUp | KeyCode.AltMask, KeyCode.Home | KeyCode.CtrlMask)]
-    [InlineData (KeyCode.CursorDown | KeyCode.AltMask, KeyCode.End | KeyCode.CtrlMask)]
-    [InlineData (KeyCode.CursorUp | KeyCode.AltMask | KeyCode.ShiftMask, KeyCode.Home | KeyCode.CtrlMask | KeyCode.ShiftMask)]
-    [InlineData (KeyCode.CursorDown | KeyCode.AltMask | KeyCode.ShiftMask, KeyCode.End | KeyCode.CtrlMask | KeyCode.ShiftMask)]
+    [InlineData (KeyCode.Home | KeyCode.AltMask, KeyCode.Home | KeyCode.CtrlMask)]
+    [InlineData (KeyCode.End | KeyCode.AltMask, KeyCode.End | KeyCode.CtrlMask)]
+    [InlineData (KeyCode.Home | KeyCode.AltMask | KeyCode.ShiftMask, KeyCode.Home | KeyCode.CtrlMask | KeyCode.ShiftMask)]
+    [InlineData (KeyCode.End | KeyCode.AltMask | KeyCode.ShiftMask, KeyCode.End | KeyCode.CtrlMask | KeyCode.ShiftMask)]
     [InlineData (KeyCode.PageUp | KeyCode.AltMask, KeyCode.PageUp)]
     [InlineData (KeyCode.PageDown | KeyCode.AltMask, KeyCode.PageDown)]
     [InlineData (KeyCode.PageUp | KeyCode.AltMask | KeyCode.ShiftMask, KeyCode.PageUp | KeyCode.ShiftMask)]
@@ -33,6 +29,12 @@ public class MacKeyTranslatorTests
     [InlineData (KeyCode.CursorLeft | KeyCode.ShiftMask)]
     [InlineData (KeyCode.CursorLeft | KeyCode.CtrlMask)]
     [InlineData (KeyCode.CursorLeft | KeyCode.CtrlMask | KeyCode.AltMask)]
+    [InlineData (KeyCode.CursorUp | KeyCode.AltMask)]
+    [InlineData (KeyCode.CursorDown | KeyCode.AltMask)]
+    [InlineData (KeyCode.CursorUp | KeyCode.AltMask | KeyCode.ShiftMask)]
+    [InlineData (KeyCode.CursorDown | KeyCode.AltMask | KeyCode.ShiftMask)]
+    [InlineData (KeyCode.Home | KeyCode.CtrlMask | KeyCode.AltMask)]
+    [InlineData (KeyCode.End | KeyCode.CtrlMask | KeyCode.AltMask)]
     [InlineData (KeyCode.CursorUp | KeyCode.CtrlMask | KeyCode.AltMask)]
     [InlineData (KeyCode.CursorDown | KeyCode.CtrlMask | KeyCode.AltMask)]
     [InlineData (KeyCode.PageUp | KeyCode.CtrlMask | KeyCode.AltMask)]
@@ -60,10 +62,6 @@ public class MacKeyTranslatorTests
     [InlineData ("\u001b[1;3F", 13, null)]
     [InlineData ("\u001b[1;4H", 0, "one t")]
     [InlineData ("\u001b[1;4F", 13, "wo three")]
-    [InlineData ("\u001b[1;3A", 0, null)]
-    [InlineData ("\u001b[1;3B", 13, null)]
-    [InlineData ("\u001b[1;4A", 0, "one t")]
-    [InlineData ("\u001b[1;4B", 13, "wo three")]
     public void TextField_OptionKeys_MoveAndSelect (string input, int expectedInsertionPoint, string? expectedSelection)
     {
         using IApplication app = CreateApp (true);
@@ -81,6 +79,24 @@ public class MacKeyTranslatorTests
 
         Assert.Equal (expectedInsertionPoint, textField.InsertionPoint);
         Assert.Equal (expectedSelection, textField.SelectedText);
+    }
+
+    // Claude Code - claude-opus-5-6
+    [Fact]
+    public void DropDownList_OptionDown_OpensList ()
+    {
+        using IApplication app = CreateApp (true);
+        using Runnable runnable = new () { Width = 40, Height = 10 };
+        DropDownList dropDownList = new () { Width = 15, Source = new ListWrapper<string> (["one", "two", "three"]) };
+        runnable.Add (dropDownList);
+        app.Begin (runnable);
+        dropDownList.SetFocus ();
+        app.LayoutAndDraw ();
+        Assert.Null (app.Popovers!.GetActivePopover ());
+
+        SendInput (app, "\u001b[1;3B");
+
+        Assert.NotNull (app.Popovers!.GetActivePopover ());
     }
 
     // Claude Code - claude-opus-5-6

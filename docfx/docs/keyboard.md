@@ -511,8 +511,7 @@ By default, macOS uses `Ctrl` with the arrow keys, `Home`, and `End` for its own
 | Press on macOS | Views receive | Action in text views |
 |---|---|---|
 | `Option+Left` / `Option+Right` | `Ctrl+CursorLeft` / `Ctrl+CursorRight` | Move by word |
-| `Option+Up` / `Option+Down` | `Ctrl+Home` / `Ctrl+End` | Go to the start / end of the text |
-| `Option+Fn+Left` / `Option+Fn+Right` | `Home` / `End` | Go to the start / end of the line |
+| `Option+Fn+Left` / `Option+Fn+Right` | `Ctrl+Home` / `Ctrl+End` | Go to the start / end of the text |
 | `Option+Fn+Up` / `Option+Fn+Down` | `PageUp` / `PageDown` | Move by page |
 
 Add `Shift` to any of these keys to select the text. To select by page in every terminal, use `Option+Shift+Fn+Up` or `Option+Shift+Fn+Down`. `Shift+Fn+Up` and `Shift+Fn+Down` do the same, unless the terminal uses them.
@@ -526,10 +525,7 @@ These keys aren't translated. On keyboards without `Home`, `End`, `PageUp`, and 
 
 To select the current line, press `Fn+Left`, then `Shift+Fn+Right`.
 
-The translation has two effects on macOS:
-
-- `Option+Down` doesn't open a `DropDownList`. Use `Space` or `F4` instead.
-- A key binding for `Alt` with an arrow key, `Home`, `End`, `PageUp`, or `PageDown` is never invoked. Bind the key that views receive instead.
+On macOS, a key binding for `Alt` with `CursorLeft`, `CursorRight`, `Home`, `End`, `PageUp`, or `PageDown` is never invoked, with or without `Shift`. Bind the key that views receive instead. Other `Alt` keys aren't translated. For example, `Option+Down` opens a `DropDownList`, and `Ctrl+Option+Up` and `Ctrl+Option+Down` add a caret in an `Editor`.
 
 `Command` isn't supported as a modifier. Terminals often use `Command` with the arrow keys for their own shortcuts.
 
