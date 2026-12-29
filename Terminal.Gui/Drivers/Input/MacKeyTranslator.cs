@@ -17,7 +17,7 @@ internal static class MacKeyTranslator
 {
     /// <summary>
     ///     Translates Alt with CursorLeft, CursorRight, Home, End, CursorUp or CursorDown, with or without Shift, and
-    ///     Alt+Shift with PageUp or PageDown. Any other key is returned unchanged.
+    ///     removes Alt from PageUp and PageDown, with or without Shift. Any other key is returned unchanged.
     /// </summary>
     /// <param name="key">The key read from the terminal.</param>
     /// <returns>The key to send to the views.</returns>
@@ -28,7 +28,7 @@ internal static class MacKeyTranslator
             return key;
         }
 
-        if (key.IsShift && key.NoAlt.NoShift.KeyCode is (KeyCode.PageUp or KeyCode.PageDown))
+        if (key.NoAlt.NoShift.KeyCode is KeyCode.PageUp or KeyCode.PageDown)
         {
             return key.NoAlt;
         }

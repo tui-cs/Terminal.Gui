@@ -20,6 +20,8 @@ public class MacKeyTranslatorTests
     [InlineData (KeyCode.CursorDown | KeyCode.AltMask, KeyCode.End | KeyCode.CtrlMask)]
     [InlineData (KeyCode.CursorUp | KeyCode.AltMask | KeyCode.ShiftMask, KeyCode.Home | KeyCode.CtrlMask | KeyCode.ShiftMask)]
     [InlineData (KeyCode.CursorDown | KeyCode.AltMask | KeyCode.ShiftMask, KeyCode.End | KeyCode.CtrlMask | KeyCode.ShiftMask)]
+    [InlineData (KeyCode.PageUp | KeyCode.AltMask, KeyCode.PageUp)]
+    [InlineData (KeyCode.PageDown | KeyCode.AltMask, KeyCode.PageDown)]
     [InlineData (KeyCode.PageUp | KeyCode.AltMask | KeyCode.ShiftMask, KeyCode.PageUp | KeyCode.ShiftMask)]
     [InlineData (KeyCode.PageDown | KeyCode.AltMask | KeyCode.ShiftMask, KeyCode.PageDown | KeyCode.ShiftMask)]
     public void Translate_NavigationKeys_ReturnsKeyViewsUse (KeyCode input, KeyCode expected) =>
@@ -33,8 +35,7 @@ public class MacKeyTranslatorTests
     [InlineData (KeyCode.CursorLeft | KeyCode.CtrlMask | KeyCode.AltMask)]
     [InlineData (KeyCode.CursorUp | KeyCode.CtrlMask | KeyCode.AltMask)]
     [InlineData (KeyCode.CursorDown | KeyCode.CtrlMask | KeyCode.AltMask)]
-    [InlineData (KeyCode.PageUp | KeyCode.AltMask)]
-    [InlineData (KeyCode.PageDown | KeyCode.AltMask)]
+    [InlineData (KeyCode.PageUp | KeyCode.CtrlMask | KeyCode.AltMask)]
     [InlineData (KeyCode.PageUp | KeyCode.ShiftMask)]
     [InlineData (KeyCode.B | KeyCode.AltMask)]
     [InlineData (KeyCode.F | KeyCode.AltMask)]

@@ -513,8 +513,9 @@ By default, macOS uses `Ctrl` with the arrow keys, `Home`, and `End` for its own
 | `Option+Left` / `Option+Right` | `Ctrl+CursorLeft` / `Ctrl+CursorRight` | Move by word |
 | `Option+Up` / `Option+Down` | `Ctrl+Home` / `Ctrl+End` | Go to the start / end of the text |
 | `Option+Fn+Left` / `Option+Fn+Right` | `Ctrl+Home` / `Ctrl+End` | Go to the start / end of the text |
+| `Option+Fn+Up` / `Option+Fn+Down` | `PageUp` / `PageDown` | Move by page |
 
-Add `Shift` to any of these keys to select the text. To select by page, press `Option+Shift+Fn+Up` or `Option+Shift+Fn+Down`; views receive `Shift+PageUp` or `Shift+PageDown`. `Shift+Fn+Up` and `Shift+Fn+Down` do the same, unless the terminal uses them.
+Add `Shift` to any of these keys to select the text. To select by page in every terminal, use `Option+Shift+Fn+Up` or `Option+Shift+Fn+Down`. `Shift+Fn+Up` and `Shift+Fn+Down` do the same, unless the terminal uses them.
 
 These keys aren't translated. On keyboards without `Home`, `End`, `PageUp`, and `PageDown`, `Fn` with an arrow key sends them:
 
@@ -526,7 +527,7 @@ These keys aren't translated. On keyboards without `Home`, `End`, `PageUp`, and 
 The translation has two effects on macOS:
 
 - `Option+Down` doesn't open a `DropDownList`. Use `Space` or `F4` instead.
-- A key binding for `Alt` with an arrow key, `Home`, or `End` is never invoked. Bind the `Ctrl` key that views receive instead.
+- A key binding for `Alt` with an arrow key, `Home`, `End`, `PageUp`, or `PageDown` is never invoked. Bind the key that views receive instead.
 
 `Command` isn't supported as a modifier. Terminals often use `Command` with the arrow keys for their own shortcuts.
 
