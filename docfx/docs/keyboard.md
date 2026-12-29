@@ -532,7 +532,7 @@ The translation has two effects on macOS:
 
 ### iTerm2
 
-To make the `Option` keys work, open **Settings > Profiles > Keys** and set the `Option` key that you use to **Esc+**.
+These keys work with iTerm2's default settings.
 
 iTerm2 uses `Shift+Fn+Up` and `Shift+Fn+Down` to scroll its own window. To select by page, add `Option` to them.
 
