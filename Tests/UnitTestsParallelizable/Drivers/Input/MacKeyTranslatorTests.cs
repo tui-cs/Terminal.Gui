@@ -20,6 +20,8 @@ public class MacKeyTranslatorTests
     [InlineData (KeyCode.CursorDown | KeyCode.AltMask, KeyCode.End | KeyCode.CtrlMask)]
     [InlineData (KeyCode.CursorUp | KeyCode.AltMask | KeyCode.ShiftMask, KeyCode.Home | KeyCode.CtrlMask | KeyCode.ShiftMask)]
     [InlineData (KeyCode.CursorDown | KeyCode.AltMask | KeyCode.ShiftMask, KeyCode.End | KeyCode.CtrlMask | KeyCode.ShiftMask)]
+    [InlineData (KeyCode.PageUp | KeyCode.AltMask | KeyCode.ShiftMask, KeyCode.PageUp | KeyCode.ShiftMask)]
+    [InlineData (KeyCode.PageDown | KeyCode.AltMask | KeyCode.ShiftMask, KeyCode.PageDown | KeyCode.ShiftMask)]
     public void Translate_NavigationKeys_ReturnsKeyViewsUse (KeyCode input, KeyCode expected) =>
         Assert.Equal (expected, MacKeyTranslator.Translate (new Key (input)).KeyCode);
 
@@ -32,6 +34,8 @@ public class MacKeyTranslatorTests
     [InlineData (KeyCode.CursorUp | KeyCode.CtrlMask | KeyCode.AltMask)]
     [InlineData (KeyCode.CursorDown | KeyCode.CtrlMask | KeyCode.AltMask)]
     [InlineData (KeyCode.PageUp | KeyCode.AltMask)]
+    [InlineData (KeyCode.PageDown | KeyCode.AltMask)]
+    [InlineData (KeyCode.PageUp | KeyCode.ShiftMask)]
     [InlineData (KeyCode.B | KeyCode.AltMask)]
     [InlineData (KeyCode.F | KeyCode.AltMask)]
     public void Translate_OtherKeys_AreUnchanged (KeyCode input) => Assert.Equal (input, MacKeyTranslator.Translate (new Key (input)).KeyCode);

@@ -514,7 +514,7 @@ By default, macOS uses `Ctrl` with the arrow keys, `Home`, and `End` for its own
 | `Option+Up` / `Option+Down` | `Ctrl+Home` / `Ctrl+End` | Go to the start / end of the text |
 | `Option+Fn+Left` / `Option+Fn+Right` | `Ctrl+Home` / `Ctrl+End` | Go to the start / end of the text |
 
-Add `Shift` to any of these keys to select the text.
+Add `Shift` to any of these keys to select the text. To select by page, press `Option+Shift+Fn+Up` or `Option+Shift+Fn+Down`; views receive `Shift+PageUp` or `Shift+PageDown`. `Shift+Fn+Up` and `Shift+Fn+Down` do the same, unless the terminal uses them.
 
 These keys aren't translated. On keyboards without `Home`, `End`, `PageUp`, and `PageDown`, `Fn` with an arrow key sends them:
 
@@ -534,12 +534,7 @@ The translation has two effects on macOS:
 
 To make the `Option` keys work, open **Settings > Profiles > Keys** and set the `Option` key that you use to **Esc+**.
 
-iTerm2 uses `Shift+PageUp` and `Shift+PageDown` to scroll its own window. To select by page in Terminal.Gui apps instead, add these entries in **Settings > Profiles > Keys > Key Mappings**, with the action **Send Escape Sequence**:
-
-| Shortcut | Escape sequence |
-|---|---|
-| `Shift+Fn+Up` | `[5;2~` |
-| `Shift+Fn+Down` | `[6;2~` |
+iTerm2 uses `Shift+Fn+Up` and `Shift+Fn+Down` to scroll its own window. To select by page, add `Option` to them.
 
 ### Rio
 
