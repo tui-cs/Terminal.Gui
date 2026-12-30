@@ -504,6 +504,48 @@ When a view is created, key bindings are resolved in this order:
 
 At each layer, only commands supported by the view are bound, and keys already bound by a previous layer are skipped. This means user overrides take effect because they are applied last, after the default layers have established their bindings.
 
+## macOS Keys
+
+By default, macOS uses `Ctrl` with the arrow keys, `Home`, and `End` for its own shortcuts, so these keys never reach a terminal app. On macOS, the input layer translates the `Option` (`Alt`) keys below into the keys that views use on every platform. Views don't need key bindings of their own for macOS.
+
+| Press on macOS | Views receive | Action in text views |
+|---|---|---|
+| `Option+Left` / `Option+Right` | `Ctrl+CursorLeft` / `Ctrl+CursorRight` | Move by word |
+| `Option+Fn+Left` / `Option+Fn+Right` | `Ctrl+Home` / `Ctrl+End` | Go to the start / end of the text |
+| `Option+Fn+Up` / `Option+Fn+Down` | `PageUp` / `PageDown` | Move by page |
+
+Add `Shift` to any of these keys to select the text. To select by page in every terminal, use `Option+Shift+Fn+Up` or `Option+Shift+Fn+Down`. `Shift+Fn+Up` and `Shift+Fn+Down` do the same, unless the terminal uses them.
+
+These keys aren't translated. On keyboards without `Home`, `End`, `PageUp`, and `PageDown`, `Fn` with an arrow key sends them:
+
+| Press on macOS | Views receive | Action in text views |
+|---|---|---|
+| `Fn+Left` / `Fn+Right` | `Home` / `End` | Go to the start / end of the line |
+| `Fn+Up` / `Fn+Down` | `PageUp` / `PageDown` | Move by page |
+
+To select the current line, press `Fn+Left`, then `Shift+Fn+Right`.
+
+On macOS, a key binding for `Alt` with `CursorLeft`, `CursorRight`, `Home`, `End`, `PageUp`, or `PageDown` is never invoked, with or without `Shift`. Bind the key that views receive instead. Other `Alt` keys aren't translated. For example, `Option+Down` opens a `DropDownList`, and `Ctrl+Option+Up` and `Ctrl+Option+Down` add a caret in an `Editor`.
+
+`Command` isn't supported as a modifier. Terminals often use `Command` with the arrow keys for their own shortcuts.
+
+### iTerm2
+
+These keys work with iTerm2's default settings.
+
+iTerm2 uses `Shift+Fn+Up` and `Shift+Fn+Down` to scroll its own window. To select by page, add `Option` to them.
+
+### Rio
+
+By default, Rio sends `Option+Left` and `Option+Right` as `Alt+B` and `Alt+F`. To make it send the arrow keys, add these lines to `~/.config/rio/config.toml` and restart Rio:
+
+```toml
+[keyboard]
+disable-ctlseqs-alt = false
+```
+
+The other keys work with Rio's default configuration.
+
 ## Keyboard Tracing
 
 For debugging keyboard event flow, use the `Trace` class from the `Terminal.Gui.Tracing` namespace:
