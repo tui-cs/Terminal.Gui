@@ -62,6 +62,18 @@ public abstract class SelectorBase : View, IOrientation, IValue<int?>
     // Stores the int value for each checkbox (replaced use of Data property)
     private readonly Dictionary<CheckBox, int> _checkBoxValues = new ();
 
+    /// <inheritdoc/>
+    protected override bool OnAdvancingFocus (NavigationDirection direction, TabBehavior? behavior)
+    {
+        // Arrow-only options share one Tab stop. Give an option focus on entry so it can handle Space and Enter.
+        if (behavior is not null || !HasFocus || Focused is not null || TabBehavior != ViewBase.TabBehavior.NoStop)
+        {
+            return base.OnAdvancingFocus (direction, behavior);
+        }
+
+        return RestoreFocus (direction, ViewBase.TabBehavior.NoStop) || AdvanceFocus (direction, ViewBase.TabBehavior.NoStop);
+    }
+
     private bool MoveNext (Command command)
     {
         if ((command == Command.Down && Orientation == Orientation.Horizontal) || (command == Command.Right && Orientation == Orientation.Vertical))
