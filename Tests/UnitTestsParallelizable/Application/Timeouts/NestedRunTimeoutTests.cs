@@ -87,11 +87,14 @@ public class NestedRunTimeoutTests (ITestOutputHelper output)
         Assert.True (nestedRunCompleted);
     }
 
+    // Claude Code - claude-opus-5-6
     [Fact]
     public void Multiple_Timeouts_Fire_In_Correct_Order_With_Nested_Run ()
     {
         // Arrange
-        using IApplication? app = Application.Create ();
+        // Virtual time, so the iteration limit can't be reached before the delays end when the loop isn't throttled
+        VirtualTimeProvider time = new ();
+        using IApplication app = Application.Create (time);
         app.Init (DriverRegistry.Names.ANSI);
 
         List<string> executionOrder = new ();
@@ -216,7 +219,12 @@ public class NestedRunTimeoutTests (ITestOutputHelper output)
             {
                 output.WriteLine ($"SAFETY: Hit iteration limit. Execution order: {string.Join (", ", executionOrder)}");
                 app.RequestStop ();
+
+                return;
             }
+
+            // Also raised by the nested run, so time keeps moving there
+            time.Advance (TimeSpan.FromMilliseconds (50));
         }
     }
 
