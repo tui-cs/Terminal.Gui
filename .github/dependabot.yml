@@ -15,9 +15,6 @@ updates:
       interval: "daily"
     ignore:
       # Deferred upgrades. Remove each rule when its issue is done.
-      # https://github.com/tui-cs/Terminal.Gui/issues/5803
-      - dependency-name: "CsvHelper"
-        update-types: ["version-update:semver-major"]
       # https://github.com/tui-cs/Terminal.Gui/issues/5804
       - dependency-name: "Markdig"
         versions: [">=1.5.0"]

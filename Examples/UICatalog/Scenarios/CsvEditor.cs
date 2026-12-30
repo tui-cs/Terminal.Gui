@@ -416,33 +416,7 @@ public class CsvEditor : Scenario
 
         try
         {
-            using CsvReader reader = new (File.OpenText (filename), CultureInfo.InvariantCulture);
-
-            DataTable dt = new ();
-
-            reader.Read ();
-
-            if (reader.ReadHeader () && reader.HeaderRecord is { })
-            {
-                foreach (string h in reader.HeaderRecord)
-                {
-                    dt.Columns.Add (h);
-                }
-            }
-
-            while (reader.Read ())
-            {
-                lineNumber++;
-
-                DataRow newRow = dt.Rows.Add ();
-
-                for (var i = 0; i < dt.Columns.Count; i++)
-                {
-                    newRow [i] = reader [i];
-                }
-            }
-
-            SetTable (dt);
+            SetTable (ReadCsv (filename, out lineNumber));
 
             // Only set the current filename if we successfully loaded the entire file
             _currentFile = filename;
@@ -458,6 +432,31 @@ public class CsvEditor : Scenario
     }
 
     private void Quit () => _tableView?.App?.RequestStop ();
+
+    internal static DataTable ReadCsv (string filename, out int lineNumber)
+    {
+        lineNumber = 0;
+        using CsvReader reader = CsvReader.FromFile (filename, new () { Separator = ',' });
+        DataTable table = new ();
+
+        foreach (string header in reader.Headers)
+        {
+            table.Columns.Add (header);
+        }
+
+        while (reader.Read ())
+        {
+            lineNumber++;
+            DataRow row = table.Rows.Add ();
+
+            for (var i = 0; i < table.Columns.Count; i++)
+            {
+                row [i] = reader.GetString (i);
+            }
+        }
+
+        return table;
+    }
 
     private void RenameColumn ()
     {
@@ -485,23 +484,28 @@ public class CsvEditor : Scenario
             return;
         }
 
-        using CsvWriter writer = new (new StreamWriter (File.OpenWrite (_currentFile)), CultureInfo.InvariantCulture);
+        WriteCsv (_currentFile, _currentTable);
+    }
 
-        foreach (string col in _currentTable.Columns.Cast<DataColumn> ().Select (c => c.ColumnName))
+    internal static void WriteCsv (string filename, DataTable table)
+    {
+        using CsvWriter writer = CsvWriter.ToFile (filename);
+
+        foreach (DataColumn column in table.Columns)
         {
-            writer.WriteField (col);
+            writer.WriteField (column.ColumnName);
         }
 
-        writer.NextRecord ();
+        writer.EndRecord ();
 
-        foreach (DataRow row in _currentTable.Rows)
+        foreach (DataRow row in table.Rows)
         {
             foreach (object? item in row.ItemArray)
             {
-                writer.WriteField (item);
+                writer.WriteField (Convert.ToString (item, CultureInfo.InvariantCulture));
             }
 
-            writer.NextRecord ();
+            writer.EndRecord ();
         }
     }
 
