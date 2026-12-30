@@ -7034,6 +7034,168 @@ Five ",
         AssertDriver (listView, 5, 1, "    A");
     }
 
+    // Claude Code - claude-opus-5-6
+    [Theory]
+    [InlineData ("אבג", "גבא")]
+    [InlineData ("Log אבג ok", "Log גבא ok")]
+    [InlineData ("Log אבג 12 ok", "Log 12 גבא ok")]
+    [InlineData ("Log ok", "Log ok")]
+    public void Row_DrawsRightToLeftTextInVisualOrder (string text, string expected)
+    {
+        using ListView listView = new ();
+        listView.Width = Dim.Auto ();
+        listView.Height = 1;
+        listView.SetSource (new ObservableCollection<string> ([text]));
+
+        AssertDriver (listView, 20, 1, expected);
+    }
+
+    // Claude Code - claude-opus-5-6
+    [Theory]
+    [InlineData (Alignment.Start, "גבא")]
+    [InlineData (Alignment.Center, " גבא")]
+    [InlineData (Alignment.End, "   גבא")]
+    [InlineData (Alignment.Fill, "גבא")]
+    public void RightToLeftRow_KeepsItemAlignment (Alignment alignment, string expected)
+    {
+        using ListView listView = new ();
+        listView.Width = 6;
+        listView.Height = 1;
+        listView.ItemsHorizontalAlignment = alignment;
+        listView.SetSource (new ObservableCollection<string> (["אבג"]));
+
+        AssertDriver (listView, 6, 1, expected);
+    }
+
+    // Claude Code - claude-opus-5-6
+    [Fact]
+    public void RightToLeftRow_ScrollsHorizontallyInVisualOrder ()
+    {
+        using ListView listView = new ();
+        listView.Width = 3;
+        listView.Height = 1;
+        listView.SetSource (new ObservableCollection<string> (["אבגדה"]));
+
+        UseList (listView, 3, 1, app =>
+        {
+            DriverAssert.AssertDriverContentsWithFrameAre ("הדג", _output, app.Driver);
+
+            listView.Viewport = listView.Viewport with { X = 2 };
+            app.LayoutAndDraw ();
+
+            DriverAssert.AssertDriverContentsWithFrameAre ("גבא", _output, app.Driver);
+        });
+    }
+
+    // Claude Code - claude-opus-5-6
+    [Fact]
+    public void RightToLeftColumns_ReorderEachCellInPlace ()
+    {
+        using ListView listView = CreateRightToLeftColumns ();
+        listView.SetSource (new ObservableCollection<string []> ([["הו", "ok אב"], ["Log", "זח"]]));
+
+        AssertDriver (
+                      listView,
+                      11,
+                      4,
+                      """
+                      בא    דג
+                      וה    ok בא
+                      Log   חז
+                      טי    12 כ
+                      """);
+    }
+
+    // Claude Code - claude-opus-5-6
+    [Fact]
+    public void RightToLeftHeadersAndFooters_WithoutSource_DrawInVisualOrder ()
+    {
+        using ListView listView = CreateRightToLeftColumns ();
+        listView.Height = 2;
+
+        AssertDriver (
+                      listView,
+                      11,
+                      2,
+                      """
+                      בא    דג
+                      טי    12 כ
+                      """);
+    }
+
+    private static ListView CreateRightToLeftColumns () =>
+        new ()
+        {
+            Width = 11,
+            Height = 4,
+            ColumnMargin = 1,
+            ShowColumnHeaders = true,
+            ShowColumnFooters = true,
+            ColumnHeaders =
+            [
+                new ListView.ColumnHeader { HeaderName = "אב", Width = 5, HeaderHorizontalAlignment = Alignment.Start },
+                new ListView.ColumnHeader { HeaderName = "גד", Width = 5, HeaderHorizontalAlignment = Alignment.Start }
+            ],
+            ColumnFooters = [new ListView.ColumnFooter { FooterName = "יט" }, new ListView.ColumnFooter { FooterName = "כ 12" }]
+        };
+
+    // Claude Code - claude-opus-5-6
+    [Fact]
+    public void RightToLeftSortedHeader_KeepsTextOrderAndSortGlyphPosition ()
+    {
+        using ListView listView = new ();
+        listView.Width = 6;
+        listView.Height = 2;
+        listView.AllowsSorting = true;
+        listView.ShowColumnHeaders = true;
+        listView.ColumnHeaders = [new ListView.ColumnHeader { HeaderName = "אבג", Width = 6, HeaderHorizontalAlignment = Alignment.Start }];
+        listView.SetSource (new ObservableCollection<string> (["דה"]));
+
+        UseList (listView, 6, 2, app =>
+        {
+            app.Mouse.RaiseMouseEvent (new Mouse { ScreenPosition = Point.Empty, Flags = MouseFlags.LeftButtonClicked });
+            app.LayoutAndDraw ();
+
+            DriverAssert.AssertDriverContentsWithFrameAre ($"גבא  {Glyphs.UpArrow}\nהד", _output, app.Driver);
+        });
+    }
+
+    // Claude Code - claude-opus-5-6
+    [Fact]
+    public void RightToLeftCell_WiderThanColumn_ClipsItsEnd ()
+    {
+        using ListView listView = new ();
+        listView.Width = 3;
+        listView.Height = 2;
+        listView.ShowColumnHeaders = true;
+        listView.ColumnHeaders = [new ListView.ColumnHeader { HeaderName = "A", Width = 3, HeaderHorizontalAlignment = Alignment.Start }];
+        listView.SetSource (new ObservableCollection<string> (["אבגדה"]));
+
+        AssertDriver (listView, 3, 2, "A\nגבא");
+    }
+
+    // Claude Code - claude-opus-5-6
+    [Theory]
+    [InlineData (false)]
+    [InlineData (true)]
+    public void RightToLeftWrappedItem_KeepsDirectionOfWholeText (bool withColumn)
+    {
+        using ListView listView = new ();
+        listView.Width = 6;
+        listView.Height = 2;
+        listView.ItemHeight = 2;
+
+        if (withColumn)
+        {
+            listView.ColumnHeaders = [new ListView.ColumnHeader { Width = 6 }];
+        }
+
+        // The second line starts with Latin letters, but the text starts in Hebrew.
+        listView.SetSource (new ObservableCollection<string> (["אבגד ab הו"]));
+
+        AssertDriver (listView, 6, 2, "דגבא\nוה ab");
+    }
+
     // Codex - GPT-6
     [Fact]
     public void CustomSource_RendersHeaderForEmptyCollection ()

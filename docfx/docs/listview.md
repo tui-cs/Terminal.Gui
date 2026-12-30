@@ -85,6 +85,16 @@ A fixed width wins over automatic sizing. An automatic column uses the measured 
 
 <xref:Terminal.Gui.ViewBase.Alignment.Fill> occupies the whole column, including a short or empty cell, so the next column starts on its own boundary.
 
+### Right-to-left text
+
+Items, headers, and footers draw right-to-left text, such as Arabic and Hebrew, in display order. Each cell is reordered on its own, so the columns stay in place. The first strong character of the cell's text sets the direction of all its lines. See [Text direction](View.md#text-direction).
+
+The direction doesn't change the alignment. To place rows at the right edge, set `ItemsHorizontalAlignment` or `MemberHorizontalAlignment` to `End`. When a right-to-left row is wider than the viewport, scroll right to see its beginning.
+
+This applies to the built-in <xref:Terminal.Gui.Views.ListWrapper`1>. A custom data source draws its own text.
+
+To see it, open the UICatalog **ListView With MultiLine** scenario and press **Next mode** until it shows **Right-to-left text**.
+
 ## Alignment
 
 `Start`, `End`, `Center`, and `Fill` apply to items, headers, and footers.

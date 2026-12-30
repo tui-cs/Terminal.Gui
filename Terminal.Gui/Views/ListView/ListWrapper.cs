@@ -164,6 +164,10 @@ public class ListWrapper<[DynamicallyAccessedMembers (DynamicallyAccessedMemberT
             {
                 text = Align (text, Math.Max (width, MaxItemLength), container.ItemsHorizontalAlignment);
             }
+            else
+            {
+                text = RightToLeftText.ToVisualOrder (text, text);
+            }
 
             ListView.DrawClippedListText (container, text, width, viewportX);
 
@@ -428,7 +432,18 @@ public class ListWrapper<[DynamicallyAccessedMembers (DynamicallyAccessedMemberT
     private int [] _columnStarts = [];
     private int [] _columnWidths = [];
 
-    private static string Align (string? text, int width, Alignment alignment)
+    /// <summary>
+    ///     Clips <paramref name="text"/> to <paramref name="width"/>, puts right-to-left runs in display order, and pads the
+    ///     result. Do not align the same text twice, because that would reorder it again.
+    /// </summary>
+    /// <param name="text">One line in stored order.</param>
+    /// <param name="width">The number of columns to fill.</param>
+    /// <param name="alignment">The horizontal alignment.</param>
+    /// <param name="source">
+    ///     The whole text that a wrapped line comes from, which sets the line's direction. If <see langword="null"/>,
+    ///     <paramref name="text"/> sets it.
+    /// </param>
+    internal static string Align (string? text, int width, Alignment alignment, string? source = null)
     {
         if (width <= 0)
         {
@@ -436,6 +451,7 @@ public class ListWrapper<[DynamicallyAccessedMembers (DynamicallyAccessedMemberT
         }
 
         text ??= string.Empty;
+        source ??= text;
 
         if (alignment == Alignment.Fill)
         {
@@ -450,13 +466,14 @@ public class ListWrapper<[DynamicallyAccessedMembers (DynamicallyAccessedMemberT
 
             int missing = Math.Max (0, width - filled.GetColumns ());
 
-            return filled + new string (' ', missing);
+            return RightToLeftText.ToVisualOrder (filled, source) + new string (' ', missing);
         }
 
         string clipped = text.GetColumns () > width
                              ? TextFormatter.ClipAndJustify (text, width, false)
                              : text;
         int pad = Math.Max (0, width - clipped.GetColumns ());
+        clipped = RightToLeftText.ToVisualOrder (clipped, source);
 
         if (alignment == Alignment.End)
         {
@@ -496,7 +513,8 @@ public class ListWrapper<[DynamicallyAccessedMembers (DynamicallyAccessedMemberT
             return Align (
                           AlignedWrappedLine (text, width, row, itemHeight, listView.ItemsVerticalAlignment),
                           width,
-                          listView.ItemsHorizontalAlignment);
+                          listView.ItemsHorizontalAlignment,
+                          text);
         }
 
         StringBuilder builder = new ();
@@ -513,13 +531,10 @@ public class ListWrapper<[DynamicallyAccessedMembers (DynamicallyAccessedMemberT
             int gap = c < columnCount - 1 ? margin : 0;
             int contentWidth = Math.Max (0, columnWidth - gap);
             ListView.ColumnHeader? columnHeader = HeaderAt (listView, c);
-            string text = header
-                              ? HeaderLine (listView, columnHeader, c, row, contentWidth)
-                              : CellText (listView, value, c, row, contentWidth, itemHeight);
-            Alignment alignment = header
-                                      ? columnHeader?.HeaderHorizontalAlignment ?? listView.HeadersAlignment
-                                      : columnHeader?.MemberHorizontalAlignment ?? listView.ItemsHorizontalAlignment;
-            builder.Append (Align (text, contentWidth, alignment));
+            builder.Append (
+                            header
+                                ? HeaderLine (listView, columnHeader, c, row, contentWidth)
+                                : CellText (listView, value, c, row, contentWidth, itemHeight));
 
             if (gap > 0)
             {
@@ -725,21 +740,23 @@ public class ListWrapper<[DynamicallyAccessedMembers (DynamicallyAccessedMemberT
     }
 
     /// <summary>
-    ///     Cell text before alignment. A column value wider than its width wraps when <see cref="ListView.ItemHeight"/>
-    ///     is greater than one.
+    ///     Aligned cell text. A column value wider than its width wraps when <see cref="ListView.ItemHeight"/> is greater
+    ///     than one.
     /// </summary>
     private static string CellText (ListView listView, object? value, int column, int line, int width, int itemHeight)
     {
+        Alignment horizontal = HeaderAt (listView, column)?.MemberHorizontalAlignment ?? listView.ItemsHorizontalAlignment;
+
         if (itemHeight > 1 && TryGetColumnText (listView, value, column, out string columnText))
         {
             Alignment vertical = HeaderAt (listView, column) is { } header
                                      ? header.MemberVerticalAlignment
                                      : listView.ItemsVerticalAlignment;
 
-            return AlignedWrappedLine (columnText, width, line, itemHeight, vertical);
+            return Align (AlignedWrappedLine (columnText, width, line, itemHeight, vertical), width, horizontal, columnText);
         }
 
-        return CellLine (listView, value, column, line);
+        return Align (CellLine (listView, value, column, line), width, horizontal);
     }
 
     /// <summary>Wrapped rows of <paramref name="text"/> at <paramref name="width"/>, or hard breaks when the width is unknown.</summary>
@@ -957,7 +974,7 @@ public class ListWrapper<[DynamicallyAccessedMembers (DynamicallyAccessedMemberT
     }
 
     /// <summary>
-    ///     Header text for one row inside <see cref="ListView.ColumnHeader.Height"/>. A line wider than
+    ///     Aligned header text for one row inside <see cref="ListView.ColumnHeader.Height"/>. A line wider than
     ///     <paramref name="width"/> wraps when wrapping is enabled and the header is taller than one row.
     ///     Later rows of a taller band are blank.
     /// </summary>
@@ -967,14 +984,16 @@ public class ListWrapper<[DynamicallyAccessedMembers (DynamicallyAccessedMemberT
         Alignment vertical = columnHeader?.HeaderVerticalAlignment ?? listView.HeadersVerticalAlignment;
         bool sorted = _sortColumn == column;
         int textWidth = sorted ? Math.Max (0, width - 1) : width;
-        string line = HeaderTextLine (HeaderTitle (columnHeader, column), row, height, textWidth, vertical, columnHeader?.WrapText ?? true);
+        Alignment horizontal = columnHeader?.HeaderHorizontalAlignment ?? listView.HeadersAlignment;
+        string title = HeaderTitle (columnHeader, column);
+        string line = HeaderTextLine (title, row, height, textWidth, vertical, columnHeader?.WrapText ?? true);
 
         if (!sorted || row != 0 || width <= 0)
         {
-            return line;
+            return Align (line, width, horizontal, title);
         }
 
-        return Align (line, textWidth, columnHeader?.HeaderHorizontalAlignment ?? listView.HeadersAlignment)
+        return Align (line, textWidth, horizontal, title)
                + (_sortDescending ? Glyphs.DownArrow : Glyphs.UpArrow);
     }
 
@@ -1189,7 +1208,7 @@ public class ListWrapper<[DynamicallyAccessedMembers (DynamicallyAccessedMemberT
                                            footer.ResolveVerticalAlignment (header, listView.FootersVerticalAlignment),
                                            footer.WrapText);
 
-            return Align (line, width, footer.ResolveHorizontalAlignment (header, listView.FootersHorizontalAlignment));
+            return Align (line, width, footer.ResolveHorizontalAlignment (header, listView.FootersHorizontalAlignment), formatted);
         }
 
         StringBuilder builder = new ();
@@ -1209,6 +1228,7 @@ public class ListWrapper<[DynamicallyAccessedMembers (DynamicallyAccessedMemberT
             ListView.ColumnHeader? columnHeader = HeaderAt (listView, c);
             ListView.ColumnFooter? footer = c < footers.Count ? footers [c] : null;
             string line = string.Empty;
+            string formatted = string.Empty;
             Alignment horizontal = listView.FootersHorizontalAlignment;
 
             if (footer is not null)
@@ -1218,7 +1238,7 @@ public class ListWrapper<[DynamicallyAccessedMembers (DynamicallyAccessedMemberT
 
                 if (row >= 0 && row < footerHeight)
                 {
-                    string formatted = ListView.FormatFooterText (footer, columnHeader);
+                    formatted = ListView.FormatFooterText (footer, columnHeader);
                     line = HeaderTextLine (
                                             formatted,
                                             row,
@@ -1229,7 +1249,7 @@ public class ListWrapper<[DynamicallyAccessedMembers (DynamicallyAccessedMemberT
                 }
             }
 
-            builder.Append (Align (line, contentWidth, horizontal));
+            builder.Append (Align (line, contentWidth, horizontal, formatted));
 
             if (gap > 0)
             {

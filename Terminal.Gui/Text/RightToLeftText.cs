@@ -40,6 +40,23 @@ internal static class RightToLeftText
         return false;
     }
 
+    /// <summary>
+    ///     Orders one line for display. The first strong character of <paramref name="source"/> sets its direction.
+    /// </summary>
+    /// <param name="line">The line in stored order.</param>
+    /// <param name="source">The whole text that the line was split from.</param>
+    internal static string ToVisualOrder (string line, string source)
+    {
+        if (!ContainsRightToLeftText (line))
+        {
+            return line;
+        }
+
+        bool reverse = IsReverseDirection (GetAutomaticDirection (source, TextDirection.LeftRight_TopBottom));
+
+        return Reorder (line, reverse, -1, out _);
+    }
+
     internal static string Reorder (string text, bool reverse, int logicalHotKeyPosition, out int visualHotKeyPosition)
     {
         List<string> graphemes = [.. GraphemeHelper.GetGraphemes (text)];
