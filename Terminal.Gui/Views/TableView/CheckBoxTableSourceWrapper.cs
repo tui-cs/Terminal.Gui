@@ -8,7 +8,7 @@ namespace Terminal.Gui.Views;
 ///     This class wraps another <see cref="ITableSource"/> and dynamically serves its rows/cols plus an extra column.
 ///     Data in the wrapped source can be dynamic (change over time).
 /// </remarks>
-public abstract class CheckBoxTableSourceWrapperBase : ITableSource
+public abstract class CheckBoxTableSourceWrapperBase : ITableSource, ITreePrefixTableSource
 {
     private readonly TableView _tableView;
 
@@ -97,6 +97,10 @@ public abstract class CheckBoxTableSourceWrapperBase : ITableSource
             return toReturn.ToArray ();
         }
     }
+
+    /// <inheritdoc/>
+    string ITreePrefixTableSource.GetTreePrefix (int row, int col) =>
+        col > 0 && Wrapping is ITreePrefixTableSource source ? source.GetTreePrefix (row, col - 1) : string.Empty;
 
     /// <summary>Clears the toggled state of all rows.</summary>
     protected abstract void ClearAllToggles ();

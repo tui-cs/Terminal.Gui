@@ -32,7 +32,8 @@ public partial class TreeUseCases : Scenario
                                        new MenuItem { Title = "_EnableForDesign", Action = LoadEnableForDesign },
                                        new MenuItem { Title = "_Rooms", Action = LoadRooms },
                                        new MenuItem { Title = "Armies With _Builder", Action = () => LoadArmies (false) },
-                                       new MenuItem { Title = "Armies With _Delegate", Action = () => LoadArmies (true) }
+                                       new MenuItem { Title = "Armies With _Delegate", Action = () => LoadArmies (true) },
+                                       new MenuItem { Title = "Right-to-_Left", Action = LoadRightToLeft }
                                    ]));
 
         _customArmyColorsCheckBox = new CheckBox
@@ -182,6 +183,31 @@ public partial class TreeUseCases : Scenario
         tree.Title = "_Rooms";
 
         tree.AddObject (myHouse);
+
+        CurrentTree = tree;
+    }
+
+    private void LoadRightToLeft ()
+    {
+        _armyTree = null;
+
+        TreeView tree = new ();
+        tree.Title = "Right-to-_Left";
+
+        tree.AddObject (new TreeNode
+        {
+            Text = "עברית Hebrew",
+            Children = [new TreeNode { Text = "שלום עולם" }, new TreeNode { Text = "מחיר 12.50" }, new TreeNode { Text = "Log שלום ok" }]
+        });
+
+        tree.AddObject (new TreeNode
+        {
+            Text = "العربية Arabic",
+            Children = [new TreeNode { Text = "مرحبا بالعالم" }, new TreeNode { Text = "السعر 12.50" }, new TreeNode { Text = "Log مرحبا ok" }]
+        });
+
+        tree.AddObject (new TreeNode { Text = "English only" });
+        tree.ExpandAll ();
 
         CurrentTree = tree;
     }

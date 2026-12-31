@@ -212,6 +212,14 @@ TableView renders only the visible portion of the table. Horizontal and vertical
 | `InvertSelectedCellFirstCharacter` | `false` | Show cursor character inversion |
 | `RowColorGetter` | `null` | Custom row coloring delegate |
 
+### Right-to-left text
+
+Cells and headers draw right-to-left text, such as Arabic and Hebrew, in display order. Each cell is reordered on its own, so the columns stay in place. The first strong character of the cell's text sets its direction. See [Text direction](View.md#text-direction).
+
+The direction doesn't change the alignment. To place cells at the right edge, set `ColumnStyle.Alignment` to `End`. Text that is too wide loses its end, so the truncation indicator is on the left of right-to-left text. In a tree table, the tree lines stay on the left.
+
+To see it, open the UICatalog **TableEditor** scenario and select **File > Open Right-to-Left Example**.
+
 ### EnsureCursorIsVisible
 
 After programmatic cursor changes, call `EnsureCursorIsVisible ()` to scroll the viewport so the cursor cell is on screen. `Update ()` does this automatically.

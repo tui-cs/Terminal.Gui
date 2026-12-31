@@ -93,7 +93,10 @@ internal class Branch<T> where T : class
         // Everything on the line before the expansion run and branch text
         string [] prefix = GetLinePrefix ().ToArray ();
         string expansion = GetExpandableSymbol ();
-        string lineBody = _tree.AspectGetter (Model);
+        string modelText = _tree.AspectGetter (Model);
+
+        // The tree lines, expand symbol, and checkbox stay on the left.
+        string lineBody = RightToLeftText.ToVisualOrder (modelText, modelText);
 
         if (_tree.CheckboxMode)
         {

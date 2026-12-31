@@ -31,6 +31,7 @@ Both share the same rendering, navigation, selection, and command behavior.
   - [TreeStyle](#treestyle)
   - [AspectGetter](#aspectgetter)
   - [ColorGetter](#colorgetter)
+  - [Right-to-left text](#right-to-left-text)
 - [Navigation and Selection](#navigation-and-selection)
   - [Programmatic Navigation](#programmatic-navigation)
   - [Multi-Select](#multi-select)
@@ -320,6 +321,14 @@ tree.ColorGetter = node =>
                        return null; // Use default scheme
                    };
 ```
+
+### Right-to-left text
+
+Nodes draw right-to-left text, such as Arabic and Hebrew, in display order. The tree lines, expand symbols, and checkboxes stay on the left. The first strong character of the node's text sets its direction. See [Text direction](View.md#text-direction).
+
+When a right-to-left node is wider than the viewport, scroll right to see its beginning. In `DrawLine`, `e.Cells` holds the text in the order that it is drawn.
+
+To see it, open the UICatalog **Tree View** scenario and select **Scenarios > Right-to-Left**.
 
 ## Navigation and Selection
 

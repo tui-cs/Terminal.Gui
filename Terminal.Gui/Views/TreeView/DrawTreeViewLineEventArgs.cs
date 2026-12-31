@@ -18,7 +18,7 @@ public class DrawTreeViewLineEventArgs<T> where T : class
     public int? IndexOfExpandCollapseSymbol { get; init; }
 
     /// <summary>
-    ///     The notional index in <see cref="Cells"/> which contains the first character of the
+    ///     The notional index in <see cref="Cells"/> which contains the leftmost character of the
     ///     <see cref="TreeView{T}.AspectGetter"/> text (i.e. after all branch lines and expansion/collapse symbols).
     /// </summary>
     /// <remarks>May be negative or outside of bounds of <see cref="Cells"/> if the view has been scrolled horizontally.</remarks>
@@ -30,7 +30,10 @@ public class DrawTreeViewLineEventArgs<T> where T : class
     /// <summary>
     ///     The content and color of each cell that will be rendered. You can modify these to change what is rendered.
     /// </summary>
-    /// <remarks>Changing the length of this collection may result in corrupt rendering.</remarks>
+    /// <remarks>
+    ///     Changing the length of this collection may result in corrupt rendering. Right-to-left text is in the order that
+    ///     it is drawn. To get it in reading order, use <see cref="Model"/>.
+    /// </remarks>
     public List<Cell>? Cells { get; init; }
 
     /// <summary>The <see cref="TreeView{T}"/> that is performing the rendering.</summary>
