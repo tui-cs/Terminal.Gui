@@ -7196,6 +7196,42 @@ Five ",
         AssertDriver (listView, 6, 2, "דגבא\nוה ab");
     }
 
+    // Claude Code - claude-opus-5-6
+    [Theory]
+    [InlineData ("אב\n12 ab", "בא\nab 12")]
+    [InlineData ("אב\nab", "בא\nab")]
+    [InlineData ("אב\n12", "בא\n12")]
+    [InlineData ("Log\n12 ab", "Log\n12 ab")]
+    public void RightToLeftItem_LineWithoutRightToLeftLetters_KeepsDirectionOfWholeText (string text, string expected)
+    {
+        using ListView listView = new ();
+        listView.Width = 5;
+        listView.Height = 2;
+        listView.ItemHeight = 2;
+        listView.SetSource (new ObservableCollection<string> ([text]));
+
+        AssertDriver (listView, 5, 2, expected);
+    }
+
+    // Claude Code - claude-opus-5-6
+    [Fact]
+    public void RightToLeftHeaderAndFooter_LineWithoutRightToLeftLetters_KeepsDirectionOfWholeText ()
+    {
+        using ListView listView = new ();
+        listView.Width = 5;
+        listView.Height = 5;
+        listView.ShowColumnHeaders = true;
+        listView.ShowColumnFooters = true;
+        listView.ColumnHeaders =
+        [
+            new ListView.ColumnHeader { HeaderName = "אב\n12 ab", Width = 5, Height = 2, HeaderHorizontalAlignment = Alignment.Start }
+        ];
+        listView.ColumnFooters = [new ListView.ColumnFooter { FooterName = "גד\n34 cd", Height = 2 }];
+        listView.SetSource (new ObservableCollection<string> (["x"]));
+
+        AssertDriver (listView, 5, 5, "בא\nab 12\nx\nדג\ncd 34");
+    }
+
     // Codex - GPT-6
     [Fact]
     public void CustomSource_RendersHeaderForEmptyCollection ()

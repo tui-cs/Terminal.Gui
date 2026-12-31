@@ -47,12 +47,13 @@ internal static class RightToLeftText
     /// <param name="source">The whole text that the line was split from.</param>
     internal static string ToVisualOrder (string line, string source)
     {
-        if (!ContainsRightToLeftText (line))
+        bool reverse = IsReverseDirection (GetAutomaticDirection (source, TextDirection.LeftRight_TopBottom));
+
+        // A line without right-to-left letters can still change order when the rest of its text is right-to-left.
+        if (!reverse && !ContainsRightToLeftText (line))
         {
             return line;
         }
-
-        bool reverse = IsReverseDirection (GetAutomaticDirection (source, TextDirection.LeftRight_TopBottom));
 
         return Reorder (line, reverse, -1, out _);
     }
