@@ -35,7 +35,9 @@ public class MainLoopCoordinatorStopTests
         coordinator.Stop ();
 
         Assert.True (input.Disposed);
-        Assert.Equal (2, input.WakeCount);
+
+        // Stop keeps waking until the input thread ends, so a busy machine can need more than two wakes.
+        Assert.True (input.WakeCount >= 2, $"Expected at least 2 wakes, but got {input.WakeCount}.");
     }
 
     // Claude Code - claude-opus-5-6
