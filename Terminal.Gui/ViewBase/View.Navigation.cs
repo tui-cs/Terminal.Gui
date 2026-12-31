@@ -155,7 +155,7 @@ public partial class View // Focus and cross-view navigation management (TabStop
             View group = focusChain [focusedTabGroupIndex];
 
             // Prefer a direct TabStop on wrap. An already focused group cannot re-enter via SetHasFocusTrue.
-            View [] subViews = group.GetFocusChain (direction, TabBehavior.TabStop, entering: true);
+            View [] subViews = group.GetFocusChain (direction, TabBehavior.TabStop);
 
             if (subViews.Length == 0 && group.HasFocus)
             {
@@ -1002,13 +1002,13 @@ public partial class View // Focus and cross-view navigation management (TabStop
     /// </summary>
     /// <param name="direction"></param>
     /// <param name="behavior"></param>
-    /// <param name="entering">On group entry, include both direct TabStops and nested TabGroups.</param>
+    /// <param name="entering">On keyboard entry, include both direct TabStops and nested TabGroups.</param>
     /// <returns></returns>
     internal View [] GetFocusChain (NavigationDirection direction, TabBehavior? behavior, bool entering = false)
     {
-        bool enteringGroup = entering && behavior == TabBehavior.TabGroup;
+        bool keyboardEntry = entering && behavior is TabBehavior.TabStop or TabBehavior.TabGroup;
 
-        bool MatchesBehavior (TabBehavior? tabStop) => tabStop == behavior || (enteringGroup && tabStop == TabBehavior.TabStop);
+        bool MatchesBehavior (TabBehavior? tabStop) => keyboardEntry ? tabStop is TabBehavior.TabStop or TabBehavior.TabGroup : tabStop == behavior;
 
         IEnumerable<View> filteredSubViews = GetSubViews (includeBorder: true, includePadding: true)
                                             .Where (v => v is { CanFocus: true, Visible: true, Enabled: true }

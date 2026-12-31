@@ -439,6 +439,35 @@ public class AdvanceFocusTests ()
     // Codex - GPT-6.3 Astra
     [Theory]
     [CombinatorialData]
+    public void AdvanceFocus_TabStop_Enters_Nested_TabGroup (NavigationDirection direction, bool restore)
+    {
+        using View root = new () { CanFocus = true };
+        Button peer = new ();
+        View outer = new () { CanFocus = true, TabStop = TabBehavior.TabStop };
+        FrameView frame = new ();
+        Button inner = new ();
+        frame.Add (inner);
+        outer.Add (frame);
+        root.Add (peer, outer);
+
+        if (restore)
+        {
+            // Make the saved group distinct from the default entry point in either direction.
+            outer.AddAt (0, new FrameView ());
+            outer.Add (new FrameView ());
+            inner.SetFocus ();
+        }
+
+        peer.SetFocus ();
+        Assert.True (root.AdvanceFocus (direction, TabBehavior.TabStop));
+        Assert.Same (inner, root.MostFocused);
+        Assert.True (root.AdvanceFocus (direction, TabBehavior.TabStop));
+        Assert.Same (peer, root.MostFocused);
+    }
+
+    // Codex - GPT-6.3 Astra
+    [Theory]
+    [CombinatorialData]
     public void AdvanceFocus_TabGroup_Enters_And_Restores_Nested_Groups (NavigationDirection direction, bool peerFirst, bool includeNoStop)
     {
         using View root = new () { CanFocus = true };
