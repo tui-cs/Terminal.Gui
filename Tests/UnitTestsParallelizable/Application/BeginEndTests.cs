@@ -1036,12 +1036,19 @@ public class ApplicationImplBeginEndTests (ITestOutputHelper output)
     }
 
     // Codex - GPT-6
-    [Fact]
-    public void End_BeneathTop_PreservesActivePopoverAndGrab ()
+    [Theory]
+    [InlineData (true)]
+    [InlineData (false)]
+    public void End_BeneathTop_PreservesActivePopoverAndGrab (bool nested)
     {
         using IApplication app = Application.Create ().Init (DriverRegistry.Names.ANSI);
         using Runnable outer = new ();
         using Runnable inner = new ();
+        if (nested)
+        {
+            outer.Add (inner);
+        }
+
         SessionToken outerToken = app.Begin (outer)!;
         SessionToken innerToken = app.Begin (inner)!;
         PopoverMenu popover = new ();
@@ -1057,6 +1064,11 @@ public class ApplicationImplBeginEndTests (ITestOutputHelper output)
         app.End (innerToken);
         Assert.Null (app.Popovers.GetActivePopover ());
         Assert.False (app.Mouse.IsGrabbed ());
+
+        if (nested)
+        {
+            outer.Remove (inner);
+        }
     }
 
     // Codex - GPT-6

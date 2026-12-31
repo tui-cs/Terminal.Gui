@@ -541,13 +541,47 @@ internal class ApplicationMouse : IMouse, IDisposable
     {
         WeakReference<View>? grab = Volatile.Read (ref _mouseGrabViewRef);
 
-        if (!ReferenceEquals (grab, originalGrab)
-            && (endingView is not IRunnable { IsRunning: false } || !IsGrabbedByViewInHierarchy (endingView, grab)))
+        if (ReferenceEquals (grab, originalGrab))
+        {
+            UngrabMouse (grab);
+
+            return;
+        }
+
+        if (endingView is not IRunnable { IsRunning: false })
         {
             return;
         }
 
-        UngrabMouse (grab);
+        UngrabMouseInHierarchy (endingView, grab);
+    }
+
+    internal void UngrabMouseInHierarchy (View root) => UngrabMouseInHierarchy (root, Volatile.Read (ref _mouseGrabViewRef));
+
+    private void UngrabMouseInHierarchy (View root, WeakReference<View>? grab)
+    {
+        if (grab?.TryGetTarget (out View? grabbed) is not true)
+        {
+            return;
+        }
+
+        // A nested, running session owns its own input even if it is a SubView of the ending session.
+        for (View? view = grabbed; view is not null; view = (view as AdornmentView)?.Adornment?.Parent ?? view.SuperView)
+        {
+            if (view is IRunnable { IsRunning: true })
+            {
+                return;
+            }
+
+            if (view != root)
+            {
+                continue;
+            }
+
+            UngrabMouse (grab);
+
+            return;
+        }
     }
 
     /// <inheritdoc/>

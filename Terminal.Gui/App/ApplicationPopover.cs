@@ -1,3 +1,4 @@
+using System.Runtime.ExceptionServices;
 using Terminal.Gui.Tracing;
 
 namespace Terminal.Gui.App;
@@ -17,6 +18,8 @@ public sealed class ApplicationPopover : IDisposable
 
     // Each Show publishes a new identity, even when it reuses the same view.
     private PopoverPresentation? _activePopover;
+    private int _dismissDepth;
+    private IPopoverView? _pendingShow;
 
     private sealed class PopoverPresentation (IPopoverView view)
     {
@@ -26,18 +29,19 @@ public sealed class ApplicationPopover : IDisposable
     /// <inheritdoc/>
     public void Dispose ()
     {
-        Hide ();
+        ExceptionDispatchInfo? failure = null;
+        ApplicationImpl.RunCollectingFailure (() => Hide (), ref failure);
 
-        foreach (IPopoverView popover in _popovers)
+        // Disposing handlers can change the registration list.
+        foreach (IDisposable disposable in _popovers.OfType<IDisposable> ().ToArray ())
         {
-            if (popover is IDisposable disposable)
-            {
-                disposable.Dispose ();
-            }
+            ApplicationImpl.RunCollectingFailure (disposable.Dispose, ref failure);
         }
 
         _popovers.Clear ();
+        _pendingShow = null;
         Volatile.Write (ref _activePopover, null);
+        failure?.Throw ();
     }
 
     /// <summary>
@@ -124,48 +128,80 @@ public sealed class ApplicationPopover : IDisposable
             return;
         }
 
-        HidePresentation (presentation);
-    }
-
-    private void HidePresentation (PopoverPresentation presentation)
-    {
-        if (!ReferenceEquals (Interlocked.CompareExchange (ref _activePopover, null, presentation), presentation))
-        {
-            return;
-        }
-
-        presentation.View.Visible = false;
-
-        if (presentation.View is View popoverView)
-        {
-            popoverView.App?.TopRunnableView?.SetNeedsDraw ();
-        }
+        HidePresentation (presentation, requestQuit: false);
     }
 
     // A callback can reopen the same view. Only dismiss the presentation captured before the callback.
     internal Action<bool>? CaptureHideActivePopover ()
     {
-        if (Volatile.Read (ref _activePopover) is not { } presentation)
+        PopoverPresentation? presentation = Volatile.Read (ref _activePopover);
+
+        return presentation is null ? null : requestQuit => HidePresentation (presentation, requestQuit);
+    }
+
+    private void HidePresentation (PopoverPresentation presentation, bool requestQuit)
+    {
+        if (!ReferenceEquals (Volatile.Read (ref _activePopover), presentation))
         {
-            return null;
+            return;
         }
 
-        return HideCapturedPresentation;
+        // Quit can set Visible to false, which calls Hide again from PopoverImpl.OnVisibleChanged.
+        // Wait for the outermost visibility change to finish before honoring a reentrant Show.
+        _dismissDepth++;
 
-        void HideCapturedPresentation (bool requestQuit)
+        try
         {
-            if (!ReferenceEquals (Volatile.Read (ref _activePopover), presentation))
-            {
-                return;
-            }
-
             if (requestQuit && presentation.View is View { Visible: true } view && !QuitAllowsHide (view) && view.Visible)
             {
                 return;
             }
 
-            HidePresentation (presentation);
+            if (!ReferenceEquals (Interlocked.CompareExchange (ref _activePopover, null, presentation), presentation))
+            {
+                return;
+            }
+
+            presentation.View.Visible = false;
+
+            if (presentation.View is not View popoverView)
+            {
+                return;
+            }
+
+            popoverView.App?.TopRunnableView?.SetNeedsDraw ();
+
+            // A grab on a SubView survives setting Visible on the popover itself.
+            if (popoverView.Visible || _pendingShow == presentation.View || App is not { Initialized: true, Mouse: ApplicationMouse mouse })
+            {
+                return;
+            }
+
+            mouse.UngrabMouseInHierarchy (popoverView);
         }
+        finally
+        {
+            FinishDismissal ();
+        }
+    }
+
+    private void FinishDismissal ()
+    {
+        _dismissDepth--;
+
+        if (_dismissDepth != 0 || _pendingShow is not { } pending)
+        {
+            return;
+        }
+
+        _pendingShow = null;
+
+        if (!IsRegistered (pending))
+        {
+            return;
+        }
+
+        Show (pending);
     }
 
     /// <summary>
@@ -244,6 +280,13 @@ public sealed class ApplicationPopover : IDisposable
         // the popover from re-opening the same popover during the click that dismissed it.
         if (popover is { } && App?.Mouse is ApplicationMouse { DismissedByMousePress: { } dismissed } && dismissed == popover)
         {
+            return;
+        }
+
+        if (_dismissDepth > 0)
+        {
+            _pendingShow = popover;
+
             return;
         }
 

@@ -335,7 +335,7 @@ internal partial class ApplicationImpl
         failure?.Throw ();
     }
 
-    private static void RunCollectingFailure (Action action, ref ExceptionDispatchInfo? failure)
+    internal static void RunCollectingFailure (Action action, ref ExceptionDispatchInfo? failure)
     {
         try
         {

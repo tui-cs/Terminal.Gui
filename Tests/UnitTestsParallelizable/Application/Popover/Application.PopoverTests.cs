@@ -862,6 +862,108 @@ public class ApplicationPopoverTests
         }
     }
 
+    // Codex - GPT-6
+    [Theory]
+    [InlineData (true)]
+    [InlineData (false)]
+    public void Dispose_FailureStillReleasesRemainingPopovers (bool failHide)
+    {
+        using IApplication app = Application.Create ().Init (DriverRegistry.Names.ANSI);
+        ApplicationPopover popovers = app.Popovers!;
+        using PopoverMenu first = new ();
+        PopoverMenu second = new ();
+        popovers.Register (first);
+        popovers.Register (second);
+        popovers.Show (first);
+        InvalidOperationException hideFailure = new ("Hide failed");
+        InvalidOperationException disposeFailure = new ("Dispose failed");
+        bool secondDisposed = false;
+
+        if (failHide)
+        {
+            first.VisibleChanging += (_, _) => throw hideFailure;
+        }
+
+        first.Disposing += FailOnce;
+        second.Disposing += (_, _) => secondDisposed = true;
+
+        Assert.Same (failHide ? hideFailure : disposeFailure, Record.Exception (app.Dispose));
+        Assert.True (secondDisposed);
+        Assert.Empty (popovers.Popovers);
+        Assert.Null (popovers.GetActivePopover ());
+        Assert.Null (app.Driver);
+
+        return;
+
+        void FailOnce (object? sender, EventArgs args)
+        {
+            first.Disposing -= FailOnce;
+
+            throw disposeFailure;
+        }
+    }
+
+    // Codex - GPT-6
+    [Theory]
+    [InlineData (true)]
+    [InlineData (false)]
+    public void End_ReopenFromVisibleChanging_KeepsReplacementVisible (bool vetoQuit)
+    {
+        using IApplication app = Application.Create ().Init (DriverRegistry.Names.ANSI);
+        using Runnable runnable = new ();
+        SessionToken token = app.Begin (runnable)!;
+        ApplicationPopover popovers = app.Popovers!;
+        PopoverImpl popover = vetoQuit ? new QuitCommandPopover (() => false) : new PopoverMenu ();
+        popovers.Register (popover);
+        popovers.Show (popover);
+        popover.VisibleChanging += Reopen;
+
+        app.End (token);
+
+        Assert.Same (popover, popovers.GetActivePopover ());
+        Assert.True (popover.Visible);
+
+        return;
+
+        void Reopen (object? sender, CancelEventArgs<bool> args)
+        {
+            popover.VisibleChanging -= Reopen;
+            popovers.Show (popover);
+        }
+    }
+
+    // Codex - GPT-6
+    [Theory]
+    [InlineData (true)]
+    [InlineData (false)]
+    public void End_ReleasesGrabOnlyForDismissedPopover (bool reopen)
+    {
+        using IApplication app = Application.Create ().Init (DriverRegistry.Names.ANSI);
+        using Runnable runnable = new ();
+        SessionToken token = app.Begin (runnable)!;
+        ApplicationPopover popovers = app.Popovers!;
+        QuitCommandPopover popover = new (() => false);
+        View target = new ();
+        popover.Add (target);
+        popovers.Register (popover);
+        popovers.Show (popover);
+        runnable.IsRunningChanging += (_, _) =>
+                                      {
+                                          if (reopen)
+                                          {
+                                              popovers.Show (popover);
+                                          }
+
+                                          app.Mouse.GrabMouse (target);
+                                          Assert.True (app.Mouse.IsGrabbed (target));
+                                      };
+
+        app.End (token);
+
+        Assert.Equal (reopen, popover.Visible);
+        Assert.Equal (reopen, app.Mouse.IsGrabbed (target));
+    }
+
     private sealed class QuitCommandPopover : PopoverImpl
     {
         public QuitCommandPopover (Func<bool?> quit) => AddCommand (Command.Quit, quit);
