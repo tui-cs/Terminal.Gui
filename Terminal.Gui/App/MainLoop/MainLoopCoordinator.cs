@@ -109,6 +109,8 @@ internal class MainLoopCoordinator<TInputRecord> : IMainLoopCoordinator, IInline
         }
     }
 
+    bool IInlineRenderCoordinator.IsRenderGateHeldByCurrentThread => _oLockInitialization.IsHeldByCurrentThread;
+
     int IInlineRenderCoordinator.InitialCursorRow => _loop.SizeMonitor.InitialCursorRow;
 
     void IMouseReportingCoordinator.SetMouseDisabled (bool disabled)

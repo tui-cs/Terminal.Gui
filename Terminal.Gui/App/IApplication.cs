@@ -12,6 +12,12 @@ namespace Terminal.Gui.App;
 ///         Implements <see cref="IDisposable"/> to support automatic resource cleanup via using statements.
 ///         Call <see cref="IDisposable.Dispose"/> or use a using statement to properly clean up resources.
 ///     </para>
+///     <para>
+///         In the built-in application, a concurrent <see cref="IDisposable.Dispose"/> waits for teardown.
+///         A recursive call on the disposing thread returns immediately. So does a call made while holding
+///         the render gate (including a main loop callback), session lock or dispatch lock needed by teardown.
+///         The original caller completes cleanup and rethrows the first failure.
+///     </para>
 /// </remarks>
 public interface IApplication : IDisposable
 {
@@ -472,6 +478,12 @@ public interface IApplication : IDisposable
     ///         without effect. If stopping is canceled, a later call can end the session. A session is torn down
     ///         only once. Once stopping proceeds, every remaining event, including <see cref="SessionEnded"/>, is raised
     ///         even if a handler throws; the first exception is then rethrown.
+    ///     </para>
+    ///     <para>
+    ///         Disposal or reset forces a session to end even if a stop handler cancels or throws.
+    ///         An in-progress call completes the transition and raises the final notifications once.
+    ///         Ending a modal session dismisses its original popover even if the popover vetoes Quit.
+    ///         A popover shown again during a callback keeps its new presentation.
     ///     </para>
     /// </remarks>
     void End (SessionToken sessionToken);

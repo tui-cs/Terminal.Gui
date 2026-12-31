@@ -179,9 +179,10 @@ public class Runnable : View, IRunnable
             SetFocus ();
             App?.Navigation?.SetFocused (MostFocused);
         }
-        else
+        else if (IsRunning)
         {
-            App?.Popovers?.Hide ();
+            // A nested Begin takes modality away. End owns dismissal once this session stops.
+            App?.Popovers?.CaptureHideActivePopover ()?.Invoke (false);
         }
 
         // CWP Phase 3: Post-notification (work already done by Application)

@@ -142,8 +142,8 @@ internal partial class ApplicationImpl
         // Set the application reference in the runnable
         runnable.SetApp (this);
 
-        // Ensure the mouse is ungrabbed
-        Mouse.UngrabMouse ();
+        // A mouse service that has not been created cannot hold a grab.
+        _mouse?.UngrabMouse ();
 
         Navigation?.SetFocused (null);
 
@@ -152,6 +152,12 @@ internal partial class ApplicationImpl
         // CRITICAL SECTION - Atomic stack + cached state update
         lock (_sessionStackLock)
         {
+            // Shutdown may have started in a pre-notification. Do not push after reset takes its snapshot.
+            if (Volatile.Read (ref _dispatchStopping))
+            {
+                return null;
+            }
+
             // Get the previous top BEFORE pushing new token
             if (SessionStack?.TryPeek (out SessionToken? previousToken) == true && previousToken.Runnable is { })
             {
@@ -170,6 +176,13 @@ internal partial class ApplicationImpl
 
             // Update cached state atomically - IsRunning and IsModal are now consistent
             SessionBegun?.Invoke (this, new SessionTokenEventArgs (token));
+
+            // SessionBegun may have triggered teardown. Never start layout on a closing session.
+            if (Volatile.Read (ref _dispatchStopping) || token.Runnable is null)
+            {
+                return null;
+            }
+
             runnable.SetIsRunning (true);
             runnable.SetIsModal (true);
 
@@ -446,48 +459,89 @@ internal partial class ApplicationImpl
     #region Session Lifecycle - End
 
     /// <inheritdoc/>
-    public void End (SessionToken token)
+    public void End (SessionToken token) => EndSession (token, force: false);
+
+    private void EndSession (SessionToken token, bool force)
     {
         ArgumentNullException.ThrowIfNull (token);
+        IRunnable runnable;
+        EventHandler<SessionTokenEventArgs>? sessionEnded;
+        SynchronizationContext? endingContext;
+        IMouse? mouse;
+        Action? ungrabMouse = null;
+        Action<bool>? hidePopover = null;
 
-        // Claim the session before the cancellable IsRunningChanging, so a concurrent or reentrant End returns instead
-        // of raising it again or tearing down ahead of a veto. Once teardown starts, the claim is never released.
-        if (token.Runnable is not { } runnable || !token.TryClaimEnd ())
+        lock (_sessionStackLock)
         {
-            return; // Already ended or ending
+            if (token.Runnable is not { } activeRunnable)
+            {
+                return;
+            }
+
+            token.EndRequired |= force;
+
+            if (token.EndClaimed)
+            {
+                // Reset releases the top reference. The in-flight End owns the final notifications.
+                if (force && ReferenceEquals (TopRunnable, activeRunnable))
+                {
+                    TopRunnable = null;
+                }
+
+                return;
+            }
+
+            token.EndClaimed = true;
+            runnable = activeRunnable;
+            sessionEnded = SessionEnded;
+            endingContext = SynchronizationContext;
+            mouse = _mouse;
+
+            // Capture before callbacks or a competing Begin can replace the top session's UI.
+            if (SessionStack?.TryPeek (out SessionToken? topToken) == true && topToken == token)
+            {
+                hidePopover = Popovers?.CaptureHideActivePopover ();
+                ungrabMouse = mouse switch
+                {
+                    ApplicationMouse applicationMouse => applicationMouse.CaptureUngrabMouse (runnable as View),
+                    { } => mouse.UngrabMouse,
+                    _ => null
+                };
+            }
         }
+
+        ExceptionDispatchInfo? failure = null;
+        var stopping = false;
 
         Trace.Lifecycle (MainThreadId.ToString (), "End", $"{(runnable as Runnable)?.ToIdentifyingString ()}");
 
-        var stopping = false;
-
-        try
+        if (hidePopover is not null)
         {
-            if (Popovers?.GetActivePopover () is { Visible: true } visiblePopover)
+            RunCollectingFailure (() => hidePopover (true), ref failure);
+        }
+
+        if (failure is not null)
+        {
+            bool mustEnd;
+
+            lock (_sessionStackLock)
             {
-                ApplicationPopover.HideWithQuitCommand (visiblePopover);
+                mustEnd = token.EndRequired;
+
+                if (!mustEnd)
+                {
+                    token.EndClaimed = false;
+                }
             }
 
-            // Get old IsRunning value (safe - cached value)
-            bool oldIsRunning = runnable.IsRunning;
-
-            // Raise IsRunningChanging OUTSIDE lock (true -> false) - can be canceled
-            // This is where Result should be extracted!
-            stopping = !runnable.RaiseIsRunningChanging (oldIsRunning, false);
-        }
-        finally
-        {
-            // Stopping was canceled or a handler threw; release the claim so a later End can stop this session.
-            if (!stopping)
+            if (!mustEnd)
             {
-                token.ReleaseEndClaim ();
+                failure.Throw ();
             }
         }
 
-        if (!stopping)
-        {
-            return;
-        }
+        // A forced stop still runs its pre-notification if a popover callback failed.
+        RunCollectingFailure (() => stopping = !runnable.RaiseIsRunningChanging (runnable.IsRunning, false), ref failure);
 
         bool wasModal;
         IRunnable? previousRunnable = null;
@@ -495,14 +549,23 @@ internal partial class ApplicationImpl
         // CRITICAL SECTION - Atomic stack + cached state update
         lock (_sessionStackLock)
         {
+            if (!stopping && !token.EndRequired)
+            {
+                token.EndClaimed = false;
+                failure?.Throw ();
+
+                return;
+            }
+
             // Close owned dispatch first, so no owned work starts once teardown is visible.
             token.IsDispatchClosed = true;
 
             // Read under the lock: a concurrent Begin moves IsModal to the session it pushes.
             wasModal = runnable.IsModal;
 
-            // Pop only this token; popping first and comparing after would discard another session.
-            bool wasTop = wasModal && SessionStack?.TryPeek (out SessionToken? top) == true && top == token;
+            // SessionBegun can trigger disposal before the top runnable becomes modal.
+            // The token at the top of the stack determines which session to pop.
+            bool wasTop = SessionStack?.TryPeek (out SessionToken? top) == true && top == token;
 
             if (wasTop)
             {
@@ -520,13 +583,14 @@ internal partial class ApplicationImpl
                     previousRunnable = previousToken.Runnable;
 
                     // Previous runnable becomes modal again
-                    previousRunnable.SetIsModal (true);
+                    IRunnable restored = previousRunnable;
+                    RunCollectingFailure (() => restored.SetIsModal (true), ref failure);
                 }
             }
 
             // Update cached state atomically - IsRunning and IsModal are now consistent
-            runnable.SetIsRunning (false);
-            runnable.SetIsModal (false);
+            RunCollectingFailure (() => runnable.SetIsRunning (false), ref failure);
+            RunCollectingFailure (() => runnable.SetIsModal (false), ref failure);
 
             if (wasTop)
             {
@@ -538,7 +602,7 @@ internal partial class ApplicationImpl
                     ClearScreenNextIteration = true;
                 }
             }
-            else
+            else if (Initialized && ReferenceEquals (SynchronizationContext, endingContext))
             {
                 // A session ended beneath the top is no longer drawn; clear its cells on the next draw.
                 ClearScreenNextIteration = true;
@@ -547,51 +611,70 @@ internal partial class ApplicationImpl
 
         // END CRITICAL SECTION - IsRunning/IsModal now thread-safe
 
-        EndSessionDispatches (token);
-
-        // The held claim now makes End a no-op, so finish teardown and raise every notification even if a handler
-        // throws. The first exception is rethrown after SessionEnded.
-        ExceptionDispatchInfo? failure = null;
+        // The held claim now makes End a no-op. Finish teardown and notifications even if a handler throws.
+        RunCollectingFailure (() => EndSessionDispatches (token, endingContext), ref failure);
 
         // Fire events AFTER lock released
         if (wasModal)
         {
-            Notify (() => runnable.RaiseIsModalChangedEvent (false));
+            RunCollectingFailure (() => runnable.RaiseIsModalChangedEvent (false), ref failure);
         }
 
         if (previousRunnable is { } restoredRunnable)
         {
-            Notify (() => restoredRunnable.RaiseIsModalChangedEvent (true));
+            RunCollectingFailure (() => restoredRunnable.RaiseIsModalChangedEvent (true), ref failure);
         }
 
-        Notify (Mouse.UngrabMouse);
-        Notify (() => runnable.RaiseIsRunningChangedEvent (false));
+        RunCollectingFailure (ReleaseMouseGrab, ref failure);
+        RunCollectingFailure (() => runnable.RaiseIsRunningChangedEvent (false), ref failure);
 
-        token.Result = runnable.Result;
+        // Completing the modal session dismisses its original presentation, even after a Quit veto.
+        if (wasModal && hidePopover is not null)
+        {
+            RunCollectingFailure (() => hidePopover (false), ref failure);
+        }
 
-        _result = token.Result;
+        RunCollectingFailure (() => token.Result = runnable.Result, ref failure);
 
-        Trace.Lifecycle (MainThreadId.ToString (), "End", $"{(runnable as Runnable)?.ToIdentifyingString ()} - Result: {_result ?? Glyphs.Null}");
+        lock (_dispatchLock)
+        {
+            if (ReferenceEquals (SynchronizationContext, endingContext))
+            {
+                _result = token.Result;
+            }
+        }
+
+        Trace.Lifecycle (MainThreadId.ToString (), "End", $"{(runnable as Runnable)?.ToIdentifyingString ()} - Result: {token.Result ?? Glyphs.Null}");
 
         // Keep Runnable available to the state-change handlers, then clear it before SessionEnded.
         token.Runnable = null;
 
-        Notify (() => SessionEnded?.Invoke (this, new SessionTokenEventArgs (token)));
+        // Reset can clear the event while an in-flight End still owns the final notification.
+        EventHandler<SessionTokenEventArgs>? handlers = Initialized && ReferenceEquals (SynchronizationContext, endingContext)
+                                                            ? SessionEnded
+                                                            : sessionEnded;
+        RunCollectingFailure (() => handlers?.Invoke (this, new SessionTokenEventArgs (token)), ref failure);
 
         failure?.Throw ();
 
         return;
 
-        void Notify (Action raise)
+        void ReleaseMouseGrab ()
         {
-            try
+            if (!ReferenceEquals (SynchronizationContext, endingContext) || (mouse is not null && !ReferenceEquals (_mouse, mouse)))
             {
-                raise ();
+                return;
             }
-            catch (Exception exception)
+
+            if (ungrabMouse is not null)
             {
-                failure ??= ExceptionDispatchInfo.Capture (exception);
+                ungrabMouse ();
+
+                return;
             }
+
+            // A non-top session or a first use of Mouse during End can only release its own hierarchy's grab.
+            (_mouse as ApplicationMouse)?.UngrabMouseForEndedSession (runnable as View);
         }
     }
 

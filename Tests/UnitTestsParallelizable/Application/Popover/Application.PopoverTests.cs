@@ -746,4 +746,124 @@ public class ApplicationPopoverTests
             return true;
         }
     }
+
+    // Codex - GPT-6
+    [Theory]
+    [InlineData ("view", "end")]
+    [InlineData ("view", "dispose")]
+    [InlineData ("nonView", "end")]
+    [InlineData ("nonView", "dispose")]
+    [InlineData ("veto", "end")]
+    [InlineData ("veto", "dispose")]
+    [InlineData ("throw", "end")]
+    [InlineData ("throw", "dispose")]
+    [InlineData ("throw", "reentrantDispose")]
+    public void End_PopoverDismissal (string kind, string stop)
+    {
+        using IApplication app = Application.Create ().Init (DriverRegistry.Names.ANSI);
+        using Runnable runnable = new ();
+        SessionToken token = app.Begin (runnable)!;
+        InvalidOperationException failure = new ("Quit failed");
+        ApplicationPopover popovers = app.Popovers!;
+        IPopoverView popover = kind switch
+        {
+            "nonView" => new Mock<IPopoverView> ().SetupAllProperties ().Object,
+            "veto" => new QuitCommandPopover (() => false),
+            "throw" => new QuitCommandPopover (FailQuit),
+            _ => new PopoverMenu ()
+        };
+        popovers.Register (popover);
+        popovers.Show (popover);
+        int notifications = 0;
+        runnable.IsRunningChanging += (_, _) =>
+                                      {
+                                          runnable.Result = "saved";
+                                          notifications++;
+                                      };
+
+        Action end = stop == "dispose" ? app.Dispose : () => app.End (token);
+        Assert.Same (kind == "throw" ? failure : null, Record.Exception (end));
+
+        if (kind == "throw" && stop == "end")
+        {
+            Assert.True (popover.Visible);
+            Assert.Same (popover, popovers.GetActivePopover ());
+            Assert.Equal (0, notifications);
+            Assert.True (runnable.IsRunning);
+            Assert.Same (runnable, token.Runnable);
+            popovers.Hide (popover);
+            app.End (token);
+        }
+
+        if (stop != "end")
+        {
+            Assert.False (app.Initialized);
+            Assert.Null (app.Driver);
+        }
+
+        Assert.False (popover.Visible);
+        Assert.Null (popovers.GetActivePopover ());
+        Assert.Equal (1, notifications);
+        Assert.Equal ("saved", token.Result);
+        Assert.False (runnable.IsRunning);
+        Assert.Null (token.Runnable);
+
+        return;
+
+        bool? FailQuit ()
+        {
+            if (stop == "reentrantDispose")
+            {
+                app.Dispose ();
+            }
+
+            throw failure;
+        }
+    }
+
+    // Codex - GPT-6
+    [Theory]
+    [InlineData (true)]
+    [InlineData (false)]
+    public void End_KeepsANewPopoverPresentation (bool reopenDuringQuit)
+    {
+        using IApplication app = Application.Create ().Init (DriverRegistry.Names.ANSI);
+        using Runnable runnable = new ();
+        SessionToken token = app.Begin (runnable)!;
+        ApplicationPopover popovers = app.Popovers!;
+        PopoverMenu popover = new ();
+        popovers.Register (popover);
+
+        if (reopenDuringQuit)
+        {
+            popovers.Show (popover);
+            popover.VisibleChanged += Reopen;
+        }
+        else
+        {
+            runnable.IsRunningChanging += (_, _) => popovers.Show (popover);
+        }
+
+        app.End (token);
+        Assert.Same (popover, popovers.GetActivePopover ());
+        Assert.True (popover.Visible);
+
+        return;
+
+        void Reopen (object? sender, EventArgs args)
+        {
+            if (popover.Visible)
+            {
+                return;
+            }
+
+            popover.VisibleChanged -= Reopen;
+            popovers.Show (popover);
+        }
+    }
+
+    private sealed class QuitCommandPopover : PopoverImpl
+    {
+        public QuitCommandPopover (Func<bool?> quit) => AddCommand (Command.Quit, quit);
+    }
 }

@@ -441,9 +441,9 @@ public partial class View // SuperView/SubView hierarchy management (SuperView, 
             Logging.Warning ($"{view.ToIdentifyingString ()} cannot be Removed. It has not been added to {this.ToIdentifyingString ()}.");
         }
 
-        if (App is { } && App.Mouse.IsGrabbed (view))
+        if (App is { Initialized: true } app && app.Mouse.IsGrabbed (view))
         {
-            App.Mouse.UngrabMouse ();
+            app.Mouse.UngrabMouse ();
         }
 
         Rectangle touched = view.Frame;

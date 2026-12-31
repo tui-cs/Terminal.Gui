@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Runtime.ExceptionServices;
 using Terminal.Gui.Configuration;
 using Wcwidth;
 using Trace = Terminal.Gui.Tracing.Trace;
@@ -109,7 +110,10 @@ internal partial class ApplicationImpl
 
     #region IDisposable Implementation
 
+    private readonly Lock _disposeLock = new ();
     private bool _disposed;
+    private int _disposingThreadId;
+    private TaskCompletionSource? _disposeCompletion;
 
     /// <summary>
     ///     Disposes the application instance and releases all resources.
@@ -139,30 +143,63 @@ internal partial class ApplicationImpl
     /// </param>
     protected virtual void Dispose (bool disposing)
     {
-        if (_disposed)
+        if (!disposing)
         {
             return;
         }
 
-        if (disposing)
+        int threadId = Environment.CurrentManagedThreadId;
+        TaskCompletionSource? pending;
+
+        lock (_disposeLock)
         {
-            // Dispose managed resources
-            DisposeCore ();
+            if (_disposed || _disposingThreadId == threadId)
+            {
+                return;
+            }
+
+            pending = _disposeCompletion;
+
+            if (pending is null)
+            {
+                _disposeCompletion = new (TaskCreationOptions.RunContinuationsAsynchronously);
+                _disposingThreadId = threadId;
+            }
         }
 
-        // For the singleton instance (legacy Application.Init/Shutdown pattern),
-        // we need to allow re-initialization after disposal. This enables:
-        // Application.Init() -> Application.Shutdown() -> Application.Init()
-        // For modern instance-based usage, this doesn't matter as new instances are created.
-        if (this == _instance)
+        if (pending is not null)
         {
-            // Reset disposed flag to allow re-initialization
-            _disposed = false;
+            // Stop needs the render gate. Begin raises SessionBegun under the session lock,
+            // and dispatch checks can read custom IRunnable state under the dispatch lock.
+            // Waiting while holding any of these locks can block the disposing thread.
+            if (Coordinator is IInlineRenderCoordinator { IsRenderGateHeldByCurrentThread: true }
+                || _sessionStackLock.IsHeldByCurrentThread || _dispatchLock.IsHeldByCurrentThread)
+            {
+                Logging.Debug ("Concurrent Dispose returned because the caller holds a lock needed by teardown.");
+
+                return;
+            }
+
+            pending.Task.GetAwaiter ().GetResult ();
+
+            return;
         }
-        else
+
+        try
         {
-            // For instance-based usage, mark as disposed
-            _disposed = true;
+            DisposeCore ();
+        }
+        finally
+        {
+            lock (_disposeLock)
+            {
+                // The legacy singleton supports Init/Dispose/Init. Modern instances stay disposed even when a
+                // notification failed: DisposeCore has already completed teardown before rethrowing that failure.
+                _disposed = this != _instance;
+                _disposingThreadId = 0;
+                _disposeCompletion!.SetResult ();
+                _disposeCompletion = null;
+            }
         }
     }
 
@@ -171,50 +208,35 @@ internal partial class ApplicationImpl
     /// </summary>
     private void DisposeCore ()
     {
-        // Publish shutdown and cancel pending dispatches before stopping the loop. Canceled awaiters
-        // can then resume without posting their continuations to a loop that will no longer pump.
-        StopDispatching ();
-
-        // Stop the coordinator if running
-        Coordinator?.Stop ();
-
-        // Capture state before cleanup
+        ExceptionDispatchInfo? failure = null;
         bool wasInitialized = Initialized;
 
-        // Raise static event for modern instance-based model BEFORE assertions
-        // This allows test code to unsubscribe from instance events before we check
-        Application.RaiseInstanceDisposed (this);
+        // Publish shutdown before waiting for the render gate so nested modal loops can unwind.
+        RunCollectingFailure (StopDispatching, ref failure);
+        RunCollectingFailure (() => Coordinator?.Stop (), ref failure);
+        RunCollectingFailure (() => Application.RaiseInstanceDisposed (this), ref failure);
 
 #if DEBUG
-
-        // Check that all Application events have no remaining subscribers BEFORE clearing them
-        // Only check if we were actually initialized
         if (wasInitialized)
         {
-            AssertNoEventSubscribers (nameof (Iteration), Iteration);
-            AssertNoEventSubscribers (nameof (SessionBegun), SessionBegun);
-            AssertNoEventSubscribers (nameof (SessionEnded), SessionEnded);
-            AssertNoEventSubscribers (nameof (ScreenChanged), ScreenChanged);
-
-            //AssertNoEventSubscribers (nameof (InitializedChanged), InitializedChanged);
+            RunCollectingFailure (() => AssertNoEventSubscribers (nameof (Iteration), Iteration), ref failure);
+            RunCollectingFailure (() => AssertNoEventSubscribers (nameof (SessionBegun), SessionBegun), ref failure);
+            RunCollectingFailure (() => AssertNoEventSubscribers (nameof (SessionEnded), SessionEnded), ref failure);
+            RunCollectingFailure (() => AssertNoEventSubscribers (nameof (ScreenChanged), ScreenChanged), ref failure);
         }
 #endif
 
-        // Clean up all application state (including sync context)
-        // ResetState handles the case where Initialized is false
-        ResetState ();
+        RunCollectingFailure (() => ResetState (), ref failure);
+        RunCollectingFailure (TuiJsonErrors.Print, ref failure);
 
-        TuiJsonErrors.Print ();
-
-        // Raise the initialized changed event to notify shutdown
         if (wasInitialized)
         {
-            bool init = Initialized; // Will be false after ResetState
-            RaiseInitializedChanged (this, new EventArgs<bool> (in init));
+            bool init = Initialized;
+            RunCollectingFailure (() => RaiseInitializedChanged (this, new EventArgs<bool> (in init)), ref failure);
         }
 
-        // Clear the event to prevent memory leaks
         InitializedChanged = null;
+        failure?.Throw ();
     }
 
     #endregion IDisposable Implementation
@@ -238,97 +260,103 @@ internal partial class ApplicationImpl
     /// <inheritdoc/>
     public void ResetState (bool ignoreDisposed = false)
     {
-        // Shutdown is the bookend for Init. As such it needs to clean up all resources
-        // Init created. Apps that do any threading will need to code defensively for this.
-        // e.g. see Issue #537
-
         Trace.Lifecycle (MainThreadId?.ToString (), "Shutdown");
+        ExceptionDispatchInfo? failure = null;
+        RunCollectingFailure (StopDispatching, ref failure);
+        RunCollectingFailure (TimedEvents.StopAll, ref failure);
 
-        StopDispatching ();
+        // Pair with Begin's shutdown check so every published session is included.
+        SessionToken [] sessions;
 
-        // === 0. Stop all timers ===
-        TimedEvents.StopAll ();
-
-        // === 1. Stop all running runnables ===
-        foreach (SessionToken token in SessionStack!.Reverse ())
+        lock (_sessionStackLock)
         {
-            if (token.Runnable is { })
-            {
-                End (token);
-            }
+            sessions = SessionStack!.ToArray ();
         }
 
-        // === 2. Close and dispose popover ===
-        // Any popovers added to Popover have their lifetime controlled by Popover
-        Popovers?.Dispose ();
+        // Preserve the outer-to-inner stop order even if a notification fails.
+        foreach (SessionToken token in Enumerable.Reverse (sessions))
+        {
+            RunCollectingFailure (() => EndSession (token, force: true), ref failure);
+        }
+
+        RunCollectingFailure (() => Popovers?.Dispose (), ref failure);
         Popovers = null;
-
-        // === 3. Close and dispose tooltips ===
-        // Any tooltips added to ToolTips have their lifetime controlled by ToolTips
-        ToolTips?.Dispose ();
+        RunCollectingFailure (() => ToolTips?.Dispose (), ref failure);
         ToolTips = null;
-
-        // === 4. Clean up runnables ===
         SessionStack?.Clear ();
 
 #if DEBUG_IDISPOSABLE
-
-        // Don't dispose the TopRunnable. It's up to caller dispose it
-        if (View.EnableDebugIDisposableAsserts && !ignoreDisposed && TopRunnableView is { })
+        if (View.EnableDebugIDisposableAsserts && !ignoreDisposed && TopRunnableView is { } topRunnableView)
         {
-            Debug.Assert (TopRunnableView.WasDisposed, TopRunnableView.ToDebugString ());
+            RunCollectingFailure (() => Debug.Assert (topRunnableView.WasDisposed, topRunnableView.ToDebugString ()), ref failure);
         }
 #endif
 
-        // === 4. Clean up driver ===
-        // Capture-and-null to avoid race when Dispose is called concurrently from
-        // multiple threads (e.g. AppTestHelper background thread + test thread).
-        // Null Driver first so concurrent callers see null and skip cleanup.
+        TopRunnable = null;
+
+        // Capture-and-null before cleanup so a competing Dispose does not dispose the same driver twice.
         IDriver? driver = Driver;
         Driver = null;
 
         if (driver is { })
         {
-            // Unsubscribe using the captured local since Driver property is now null
             driver.SizeChanged -= Driver_SizeChanged;
             driver.KeyDown -= Driver_KeyDown;
             driver.KeyUp -= Driver_KeyUp;
             driver.MouseEvent -= Driver_MouseEvent;
-            driver.Dispose ();
+            RunCollectingFailure (driver.Dispose, ref failure);
         }
 
-        // === 5. Clear run state ===
         Iteration = null;
         SessionBegun = null;
         SessionEnded = null;
         StopAfterFirstIteration = false;
         ClearScreenNextIteration = false;
 
-        // === 6. Reset input systems ===
-        // Dispose keyboard and mouse to unsubscribe from events
-        // Mouse and Keyboard will be lazy-initialized on next access
         if (_keyboard is IDisposable keyboardDisposable)
         {
-            keyboardDisposable.Dispose ();
+            RunCollectingFailure (keyboardDisposable.Dispose, ref failure);
         }
+
         _keyboard = null;
 
         if (_mouse is IDisposable mouseDisposable)
         {
-            mouseDisposable.Dispose ();
+            RunCollectingFailure (mouseDisposable.Dispose, ref failure);
         }
+
         _mouse = null;
 
-        // === 7. Clear navigation and screen state ===
         ScreenChanged = null;
-
-        // === 8. Reset initialization state ===
         Initialized = false;
         MainThreadId = null;
         ResetHasEndedSession ();
+        RunCollectingFailure (UnsubscribeApplicationEvents, ref failure);
+        failure?.Throw ();
+    }
 
-        // === 9. Unsubscribe from Application static property change events ===
-        UnsubscribeApplicationEvents ();
+    private static void RunCollectingFailure (Action action, ref ExceptionDispatchInfo? failure)
+    {
+        try
+        {
+            action ();
+        }
+        catch (Exception error)
+        {
+            CaptureCleanupFailure (ref failure, error);
+        }
+    }
+
+    private static void CaptureCleanupFailure (ref ExceptionDispatchInfo? failure, Exception error)
+    {
+        if (failure is null)
+        {
+            failure = ExceptionDispatchInfo.Capture (error);
+
+            return;
+        }
+
+        Logging.Error ($"Additional failure during application cleanup: {error}");
     }
 
     /// <summary>
