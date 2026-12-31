@@ -2,7 +2,7 @@ namespace Terminal.Gui.Views;
 
 /// <summary>An <see cref="ITableSource"/> with expandable rows.</summary>
 /// <typeparam name="T"></typeparam>
-public class TreeTableSource<T> : IEnumerableTableSource<T>, IDisposable where T : class
+public class TreeTableSource<T> : IEnumerableTableSource<T>, ITreePrefixTableSource, IDisposable where T : class
 {
     private readonly Dictionary<string, Func<T, object>> _lambdas;
     private readonly TableView _tableView;
@@ -80,23 +80,14 @@ public class TreeTableSource<T> : IEnumerableTableSource<T>, IDisposable where T
     {
         Branch<T> branch = RowToBranch (row);
 
-        // Everything on the line before the expansion run and branch text
-        string [] prefix = branch.GetLinePrefix ().ToArray ();
-        string expansion = branch.GetExpandableSymbol ();
-        string lineBody = _tree.AspectGetter (branch.Model);
-
-        var sb = new StringBuilder ();
-
-        foreach (string p in prefix)
-        {
-            sb.Append (p);
-        }
-
-        sb.Append (expansion);
-        sb.Append (lineBody);
-
-        return sb.ToString ();
+        return GetTreePrefix (branch) + _tree.AspectGetter (branch.Model);
     }
+
+    /// <inheritdoc/>
+    string ITreePrefixTableSource.GetTreePrefix (int row, int col) => col == 0 ? GetTreePrefix (RowToBranch (row)) : string.Empty;
+
+    // Everything on the line before the branch text
+    private static string GetTreePrefix (Branch<T> branch) => string.Concat (branch.GetLinePrefix ()) + branch.GetExpandableSymbol ();
 
     private bool IsInTreeColumn (int column, bool isKeyboard)
     {

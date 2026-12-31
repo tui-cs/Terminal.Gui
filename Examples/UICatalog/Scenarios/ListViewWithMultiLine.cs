@@ -20,7 +20,8 @@ public class ListViewWithMultiLine : Scenario
         "Empty list",
         "Headers/Footers only",
         "Column wrap",
-        "Horizontal scroll with wide graphemes"
+        "Horizontal scroll with wide graphemes",
+        "Right-to-left text"
     ];
 
     private IApplication? _app;
@@ -811,6 +812,36 @@ public class ListViewWithMultiLine : Scenario
                     _footerHeightField.Text = "1";
                     _updatingFooterHeight = false;
                 }
+
+                break;
+
+            case 9:
+                _showHorizontal?.Value = CheckState.UnChecked;
+                _listView.ItemHeight = 2;
+                _listView.ColumnHeaders =
+                [
+                    new ListView.ColumnHeader { HeaderName = "Row", Width = 16, HeaderHorizontalAlignment = Alignment.Start },
+                    new ListView.ColumnHeader { HeaderName = "עברית Hebrew", Width = 18, HeaderHorizontalAlignment = Alignment.Start },
+                    new ListView.ColumnHeader { HeaderName = "العربية Arabic", Width = 18, HeaderHorizontalAlignment = Alignment.Start }
+                ];
+                ObservableCollection<string []> rightToLeftRows =
+                [
+                    ["Hello", "שלום", "مرحبا"],
+                    ["Two words", "שלום עולם", "مرحبا بالعالم"],
+                    ["In English text", "Log שלום ok", "Log مرحبا ok"],
+                    ["With a number", "מחיר 12.50", "السعر 12.50"],
+                    ["Line break", "שלום\nעולם", "مرحبا\nبالعالم"],
+                    ["Wrapped", "שלום עולם וגם Log טקסט", "مرحبا بالعالم Log نص"],
+                    ["English only", "Hello world", "Hello world"]
+                ];
+                EnableFooters (
+                [
+                    new ListView.ColumnFooter { FooterName = $"Rows {rightToLeftRows.Count}" },
+                    new ListView.ColumnFooter { FooterName = $"שורות {rightToLeftRows.Count}" },
+                    new ListView.ColumnFooter { FooterName = $"صفوف {rightToLeftRows.Count}" }
+                ]);
+                _listView.SetSource (rightToLeftRows);
+                _showHeaders?.Value = CheckState.Checked;
 
                 break;
         }

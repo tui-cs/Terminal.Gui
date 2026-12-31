@@ -376,7 +376,7 @@ public partial class ListView
                 return string.Empty;
             }
 
-            return AlignHeaderText ("Footer0", Math.Max (width, 0), FootersHorizontalAlignment);
+            return ListWrapper<string>.Align ("Footer0", Math.Max (width, 0), FootersHorizontalAlignment);
         }
 
         if (ColumnHeaders is not { Count: > 0 } headers)
@@ -400,7 +400,7 @@ public partial class ListView
             int contentWidth = Math.Max (0, widths [c] - gap);
             ColumnFooter? footer = c < footers.Count ? footers [c] : null;
             rowText += footer is null
-                           ? AlignHeaderText (string.Empty, contentWidth, FootersHorizontalAlignment)
+                           ? ListWrapper<string>.Align (string.Empty, contentWidth, FootersHorizontalAlignment)
                            : FormatDetachedFooterCell (footer, headers [c], contentWidth, row);
 
             if (gap > 0)
@@ -418,7 +418,7 @@ public partial class ListView
 
         if (row < 0 || row >= footerHeight || width <= 0)
         {
-            return AlignHeaderText (string.Empty, Math.Max (width, 0), footer.ResolveHorizontalAlignment (header, FootersHorizontalAlignment));
+            return ListWrapper<string>.Align (string.Empty, Math.Max (width, 0), footer.ResolveHorizontalAlignment (header, FootersHorizontalAlignment));
         }
 
         string formatted = FormatFooterText (footer, header);
@@ -430,7 +430,7 @@ public partial class ListView
                                                            footer.ResolveVerticalAlignment (header, FootersVerticalAlignment),
                                                            footer.WrapText);
 
-        return AlignHeaderText (line, width, footer.ResolveHorizontalAlignment (header, FootersHorizontalAlignment));
+        return ListWrapper<string>.Align (line, width, footer.ResolveHorizontalAlignment (header, FootersHorizontalAlignment), formatted);
     }
 
     /// <summary>
@@ -602,7 +602,7 @@ public partial class ListView
                 return string.Empty;
             }
 
-            return AlignHeaderText ("Col0", Math.Max (width, 0), HeadersAlignment);
+            return ListWrapper<string>.Align ("Col0", Math.Max (width, 0), HeadersAlignment);
         }
 
         int columnCount = headers.Count;
@@ -619,14 +619,15 @@ public partial class ListView
 
             int gap = c < columnCount - 1 ? margin : 0;
             int contentWidth = Math.Max (0, widths [c] - gap);
+            string title = DetachedHeaderTitle (headers [c], c);
             string line = ListWrapper<string>.HeaderTextLine (
-                                                               DetachedHeaderTitle (headers [c], c),
+                                                               title,
                                                                row,
                                                                Math.Max (1, headers [c].Height),
                                                                contentWidth,
                                                                headers [c].HeaderVerticalAlignment,
                                                                headers [c].WrapText);
-            rowText += AlignHeaderText (line, contentWidth, headers [c].HeaderHorizontalAlignment);
+            rowText += ListWrapper<string>.Align (line, contentWidth, headers [c].HeaderHorizontalAlignment, title);
 
             if (gap > 0)
             {
@@ -650,49 +651,6 @@ public partial class ListView
         }
 
         return $"Col{index}";
-    }
-
-    private static string AlignHeaderText (string? text, int width, Alignment alignment)
-    {
-        if (width <= 0)
-        {
-            return string.Empty;
-        }
-
-        text ??= string.Empty;
-
-        if (alignment == Alignment.Fill)
-        {
-            string filled = TextFormatter.ClipAndJustify (text, width, true);
-
-            if (filled.GetColumns () > width)
-            {
-                filled = TextFormatter.ClipAndJustify (filled, width, false);
-            }
-
-            int missing = Math.Max (0, width - filled.GetColumns ());
-
-            return filled + new string (' ', missing);
-        }
-
-        string clipped = text.GetColumns () > width
-                             ? TextFormatter.ClipAndJustify (text, width, false)
-                             : text;
-        int pad = Math.Max (0, width - clipped.GetColumns ());
-
-        if (alignment == Alignment.End)
-        {
-            return new string (' ', pad) + clipped;
-        }
-
-        if (alignment == Alignment.Center)
-        {
-            int left = pad / 2;
-
-            return new string (' ', left) + clipped + new string (' ', pad - left);
-        }
-
-        return clipped + new string (' ', pad);
     }
 
     internal static void DrawClippedListText (View view, string text, int width, int offset)

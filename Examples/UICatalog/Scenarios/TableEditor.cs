@@ -225,6 +225,7 @@ public class TableEditor : Scenario
                                        new MenuItem { Title = "Open_WideColumnExample", Action = OpenWideColumnExample },
                                        new MenuItem { Title = "OpenCharacter_Map", Action = OpenUnicodeMap },
                                        new MenuItem { Title = "OpenTreeExample", Action = OpenTreeExample },
+                                       new MenuItem { Title = "Open Right-to-_Left Example", Action = OpenRightToLeftExample },
                                        new MenuItem { Title = "_CloseExample", Action = CloseExample },
                                        new MenuItem { Title = Strings.cmdQuit, Action = Quit }
                                    ]));
@@ -921,6 +922,27 @@ public class TableEditor : Scenario
         _tableView!.Table = source;
 
         _toDispose?.Add (tree);
+    }
+
+    private void OpenRightToLeftExample ()
+    {
+        DataTable dt = new ();
+        dt.Columns.Add ("Case");
+        dt.Columns.Add ("עברית Hebrew");
+        dt.Columns.Add ("العربية Arabic");
+
+        dt.Rows.Add ("Hello", "שלום", "مرحبا");
+        dt.Rows.Add ("Two words", "שלום עולם", "مرحبا بالعالم");
+        dt.Rows.Add ("In English text", "Log שלום ok", "Log مرحبا ok");
+        dt.Rows.Add ("With a number", "מחיר 12.50", "السعر 12.50");
+        dt.Rows.Add ("Truncated", "שלום עולם וגם טקסט ארוך", "مرحبا بالعالم وهذا نص طويل");
+        dt.Rows.Add ("English only", "Hello world", "Hello world");
+
+        SetTable (dt);
+        _tableView!.Style.ColumnStyles.Clear ();
+        _tableView!.Style.ColumnStyles.Add (1, new ColumnStyle { MaxWidth = 16 });
+        _tableView!.Style.ColumnStyles.Add (2, new ColumnStyle { MaxWidth = 16, Alignment = Alignment.End });
+        _tableView!.Update ();
     }
 
     private void OpenUnicodeMap ()

@@ -148,7 +148,7 @@ public partial class TableView
     ///     <see cref="ColumnStyle.RepresentationGetter"/>.
     /// </summary>
     /// <param name="cellAttribute">The <see cref="Attribute"/> to use for the cell.</param>
-    /// <param name="render"></param>
+    /// <param name="render">The text of the cell, truncated or padded, in the order that it is drawn.</param>
     /// <param name="isPrimaryCell">True if this cell is the cursor cell (used for inversion).</param>
     protected virtual void RenderCell (Attribute cellAttribute, string render, bool isPrimaryCell)
     {
@@ -162,17 +162,18 @@ public partial class TableView
                 return;
             }
 
-            // invert the color of the current cell for the first character
+            // invert the color of the current cell for the first character, with any combining marks
+            string first = GraphemeHelper.GetGraphemes (render).First ();
             SetAttribute (new Attribute (cellAttribute.Foreground, cellAttribute.Background, TextStyle.Reverse));
-            AddRune (render [0]);
+            AddStr (first);
 
-            if (render.Length <= 1)
+            if (render.Length <= first.Length)
             {
                 return;
             }
 
             SetAttribute (cellAttribute);
-            AddStr (render [1..]);
+            AddStr (render [first.Length..]);
         }
         else
         {
@@ -434,7 +435,8 @@ public partial class TableView
             }
 
             Attribute cellColor = isSelectedCell ? focused ? scheme.Focus : scheme.Active : Enabled ? scheme.Normal : scheme.Disabled;
-            string render = TruncateOrPad (val, representation, current.Width, colStyle);
+            string treePrefix = (Table as ITreePrefixTableSource)?.GetTreePrefix (rowToRender, current.Column) ?? string.Empty;
+            string render = FitToWidth (val, representation, current.Width, colStyle, treePrefix);
 
             // While many cells can be selected (see MultiSelectedRegions) only one cell is the primary (drives navigation etc.)
             bool isPrimaryCell = current.Column == _cursorColumn && rowToRender == _cursorRow;
@@ -624,7 +626,15 @@ public partial class TableView
     /// <param name="availableHorizontalSpace"></param>
     /// <param name="colStyle">Optional style indicating custom alignment for the cell</param>
     /// <returns></returns>
-    private static string TruncateOrPad (object originalCellValue, string representation, int availableHorizontalSpace, ColumnStyle? colStyle)
+    private static string TruncateOrPad (object originalCellValue, string representation, int availableHorizontalSpace, ColumnStyle? colStyle) =>
+        FitToWidth (originalCellValue, representation, availableHorizontalSpace, colStyle, string.Empty);
+
+    // Does the work of TruncateOrPad. The treePrefix holds the tree lines that start the cell and stay on the left.
+    private static string FitToWidth (object originalCellValue,
+                                      string representation,
+                                      int availableHorizontalSpace,
+                                      ColumnStyle? colStyle,
+                                      string treePrefix)
     {
         if (string.IsNullOrEmpty (representation))
         {
@@ -663,8 +673,10 @@ public partial class TableView
                 sb.Append (indicator);
             }
 
-            return sb.ToString ();
+            return ToVisualOrder (sb.ToString (), representation, treePrefix);
         }
+
+        representation = ToVisualOrder (representation, representation, treePrefix);
 
         // pad it out with spaces to the given alignment
         int toPad = availableHorizontalSpace - (representation.GetColumns () + 1 /*leave 1 space for cell boundary*/);
@@ -681,6 +693,27 @@ public partial class TableView
                                                   + new string (' ', (int)Math.Ceiling (toPad / 2.0)), // round up
             _ => representation + new string (' ', toPad)
         };
+    }
+
+    /// <summary>Orders the text of a cell for display, leaving its <paramref name="treePrefix"/> on the left.</summary>
+    /// <param name="line">The text to draw, which can be truncated.</param>
+    /// <param name="source">The whole text of the cell.</param>
+    /// <param name="treePrefix">The tree lines that start the cell, or an empty string.</param>
+    private static string ToVisualOrder (string line, string source, string treePrefix)
+    {
+        // A custom representation can replace the text that had the tree lines.
+        if (treePrefix.Length == 0 || !source.StartsWith (treePrefix, StringComparison.Ordinal))
+        {
+            return RightToLeftText.ToVisualOrder (line, source);
+        }
+
+        // The cell is too narrow to show any text after the tree lines.
+        if (!line.StartsWith (treePrefix, StringComparison.Ordinal))
+        {
+            return line;
+        }
+
+        return treePrefix + RightToLeftText.ToVisualOrder (line [treePrefix.Length..], source [treePrefix.Length..]);
     }
 
     /// <summary>
