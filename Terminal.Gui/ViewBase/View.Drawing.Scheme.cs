@@ -243,16 +243,20 @@ public partial class View
     ///         bool set = view.SetScheme(SchemeManager.GetScheme("Base"));
     ///     </code>
     /// </example>
-    public bool SetScheme (Scheme? scheme) =>
-        CWPPropertyHelper.ChangeProperty (this,
-                                          ref _scheme,
-                                          scheme,
-                                          OnSettingScheme,
-                                          SchemeChanging,
-                                          newValue => _scheme = newValue,
-                                          OnSchemeChanged,
-                                          SchemeChanged,
-                                          out Scheme? _);
+    public bool SetScheme (Scheme? scheme)
+    {
+        VerifyMutationAccess ();
+
+        return CWPPropertyHelper.ChangeProperty (this,
+                                                 ref _scheme,
+                                                 scheme,
+                                                 OnSettingScheme,
+                                                 SchemeChanging,
+                                                 newValue => _scheme = newValue,
+                                                 OnSchemeChanged,
+                                                 SchemeChanged,
+                                                 out Scheme? _);
+    }
 
     /// <summary>
     ///     Called before the scheme is set, allowing subclasses to cancel or modify the change.

@@ -102,6 +102,8 @@ public partial class View // Layout APIs
             return false;
         }
 
+        VerifyMutationAccess (invalidateSuperView: true, operation: nameof (Frame));
+
         Rectangle? oldFrame = _frame;
         var oldViewport = Rectangle.Empty;
 
@@ -291,6 +293,8 @@ public partial class View // Layout APIs
                 return;
             }
 
+            VerifyMutationAccess (invalidateSuperView: true);
+
             _x = value ?? throw new ArgumentNullException (nameof (value), @$"{nameof (X)} cannot be null");
 
             PosDimSet ();
@@ -343,6 +347,8 @@ public partial class View // Layout APIs
             {
                 return;
             }
+
+            VerifyMutationAccess (invalidateSuperView: true);
 
             _y = value ?? throw new ArgumentNullException (nameof (value), @$"{nameof (Y)} cannot be null");
             PosDimSet ();
@@ -403,7 +409,7 @@ public partial class View // Layout APIs
         get => _height;
         set
         {
-            VerifyAccessIfEnabled ();
+            VerifyMutationAccess (invalidateSuperView: true);
 
             CWPPropertyHelper.ChangeProperty (this,
                                               ref _height,
@@ -506,7 +512,7 @@ public partial class View // Layout APIs
         get => _width;
         set
         {
-            VerifyAccessIfEnabled ();
+            VerifyMutationAccess (invalidateSuperView: true);
 
             CWPPropertyHelper.ChangeProperty (this,
                                               ref _width,
@@ -614,7 +620,7 @@ public partial class View // Layout APIs
     /// <returns><see langword="false"/>If the view could not be laid out (typically because a dependency was not ready). </returns>
     public bool Layout (Size contentSize)
     {
-        VerifySubtreeAccess ();
+        VerifyMutationAccess (invalidateSuperView: true);
 
         bool needsDrawAfterLayout = _needsDrawAfterLayout;
         _needsDrawAfterLayout = false;
@@ -696,7 +702,7 @@ public partial class View // Layout APIs
     /// <returns><see langword="true"/> if successful. <see langword="false"/> means a dependent View still needs layout.</returns>
     public bool SetRelativeLayout (Size superviewContentSize)
     {
-        VerifyAccessIfEnabled ();
+        VerifyMutationAccess (invalidateSuperView: true);
 
         Debug.Assert (_x is { });
         Debug.Assert (_y is { });

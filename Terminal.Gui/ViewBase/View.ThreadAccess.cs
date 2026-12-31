@@ -14,6 +14,7 @@ public partial class View
     private bool HasIndependentSubViewApplications => _explicitApplicationCount > (_app is null ? 0 : 1) + (_hasCustomApplication ? 1 : 0);
 
     private bool _hasCustomApplication;
+    private bool _hasIndependentAncestorApplication;
 
     /// <summary>Verifies UI-thread access for this view's initialized application.</summary>
     /// <param name="operation">The mutation being verified. Defaults to the calling member's name.</param>
@@ -129,18 +130,61 @@ public partial class View
         }
     }
 
+    // A setter may change geometry or visibility before invalidating, so check the affected
+    // associations before its first notification. The invalidation itself still checks its actual region.
+    internal void VerifyMutationAccess (bool invalidateSuperView = false, [CallerMemberName] string operation = "")
+    {
+        VerifySubtreeAccess (operation);
+        VerifyAncestorApplications (operation);
+
+        if (invalidateSuperView && SuperView is { HasIndependentSubViewApplications: true } superView)
+        {
+            superView.VerifySubtreeAccess (operation);
+        }
+    }
+
+    private void VerifyAncestorApplications (string operation)
+    {
+        if (!_hasIndependentAncestorApplication)
+        {
+            return;
+        }
+
+        VerifyAncestor (SuperView);
+        VerifyAncestor ((this as AdornmentView)?.Adornment?.Parent);
+
+        return;
+
+        void VerifyAncestor (View? ancestor)
+        {
+            if (ancestor is null)
+            {
+                return;
+            }
+
+            ancestor.VerifyAccessIfEnabled (operation);
+            ancestor.VerifyAncestorApplications (operation);
+        }
+    }
+
     internal void RefreshThreadAccessApplication ()
     {
         IApplication? app = App;
+        View? superView = SuperView;
+        IApplication? superViewApp = superView?.GetThreadAccessApplication ();
+        // Adornments can resolve a different owner without a cache refresh.
+        bool hasIndependentAncestor = this is AdornmentView
+                                      || superView is { } && (superView._hasIndependentAncestorApplication || !ReferenceEquals (app, superViewApp));
+
         // A direct AdornmentView can also be added as a regular SubView, where its owner is independent of its SuperView.
         bool hasCustomApplication = this is AdornmentView
-                                        ? SuperView is not null
-                                        : _app is null && !ReferenceEquals (app, SuperView?.GetThreadAccessApplication ());
+                                        ? superView is not null
+                                        : _app is null && !ReferenceEquals (app, superViewApp);
         AdornmentView? liveAdornment = this as AdornmentView;
 
         if (liveAdornment is null && _app is null && !hasCustomApplication)
         {
-            liveAdornment = SuperView?._threadAccessAdornment;
+            liveAdornment = superView?._threadAccessAdornment;
         }
 
         if (hasCustomApplication != _hasCustomApplication)
@@ -152,13 +196,16 @@ public partial class View
         // A live association must not retain the former owner in the cache.
         IApplication? cachedApplication = liveAdornment is null ? app : null;
 
-        if (ReferenceEquals (_threadAccessApplication, cachedApplication) && ReferenceEquals (_threadAccessAdornment, liveAdornment))
+        if (ReferenceEquals (_threadAccessApplication, cachedApplication)
+            && ReferenceEquals (_threadAccessAdornment, liveAdornment)
+            && _hasIndependentAncestorApplication == hasIndependentAncestor)
         {
             return;
         }
 
         _threadAccessApplication = cachedApplication;
         _threadAccessAdornment = liveAdornment;
+        _hasIndependentAncestorApplication = hasIndependentAncestor;
 
         foreach (View subView in InternalSubViews)
         {

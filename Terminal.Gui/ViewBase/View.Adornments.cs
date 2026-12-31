@@ -160,6 +160,7 @@ public partial class View // Adornments
     /// <param name="style"></param>
     internal void SetShadowStyle (ShadowStyles? style)
     {
+        VerifyMutationAccess (invalidateSuperView: true, operation: nameof (ShadowStyle));
         Margin.ShadowStyle = style;
 
         SetNeedsLayout ();
@@ -299,6 +300,8 @@ public partial class View // Adornments
     /// <param name="style"></param>
     internal void SetBorderStyle (LineStyle? style)
     {
+        VerifyMutationAccess (invalidateSuperView: true, operation: nameof (BorderStyle));
+
         if (style is null or LineStyle.None)
         {
             Border.Thickness = new Thickness (0);

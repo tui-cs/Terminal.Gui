@@ -38,7 +38,9 @@ or its adornment owner's application. An association with an initialized applica
 before a session starts, in a Begin-only session, for hidden/disabled views, and for non-top runnables.
 `End` does not clear `View.App`, so affinity continues between sessions. Removal permits detached configuration only
 if the view no longer resolves an application; a removed view with an explicit `App` remains associated.
-Application and hierarchy changes check the old association and destination before changing them.
+Application and hierarchy changes check the old association and destination before changing them. Covered setters
+also check associations in the parts of the view hierarchy they may invalidate, so a text or geometry change can
+be rejected even when the view's own application has no active check.
 
 An unassociated view tree can be prepared on a worker and then added on the UI thread. This permits sequential transfer;
 it does not permit concurrent access to a detached tree. Before application initialization and after reset/disposal,

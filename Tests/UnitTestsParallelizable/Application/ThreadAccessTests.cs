@@ -1,5 +1,6 @@
 // CoPilot - GPT-6.1 Sol
 using System.Drawing;
+using System.Text;
 using Moq;
 
 namespace ApplicationTests;
@@ -192,6 +193,196 @@ public class ThreadAccessTests
 
         Assert.Equal (dirtyRegion, root.NeedsDrawRect);
         Assert.Equal (Rectangle.Empty, subView.NeedsDrawRect);
+    }
+
+    // Codex - GPT-6
+    [Theory]
+    [InlineData ("Text")]
+    [InlineData ("TextWithLayout")]
+    [InlineData ("TextView.Text")]
+    [InlineData ("Title")]
+    [InlineData ("Visible")]
+    [InlineData ("Enabled")]
+    [InlineData ("CanFocus")]
+    [InlineData ("X")]
+    [InlineData ("Y")]
+    [InlineData ("Width")]
+    [InlineData ("Height")]
+    [InlineData ("Frame")]
+    [InlineData ("ViewportLocation")]
+    [InlineData ("ViewportSize")]
+    [InlineData ("ViewportSettings")]
+    [InlineData ("SetContentWidth")]
+    [InlineData ("SetContentHeight")]
+    [InlineData ("SetContentSize")]
+    [InlineData ("TextAlignment")]
+    [InlineData ("VerticalTextAlignment")]
+    [InlineData ("TextDirection")]
+    [InlineData ("PreserveTrailingSpaces")]
+    [InlineData ("HotKeySpecifier")]
+    [InlineData ("Scheme")]
+    [InlineData ("BorderStyle")]
+    [InlineData ("Border.Thickness")]
+    [InlineData ("Border.Settings")]
+    [InlineData ("ShadowStyle")]
+    public void WorkerSetter_RejectsCheckedAncestorBeforeChangingStateOrNotifying (string operation)
+    {
+        using IApplication app = CreateApp ();
+        using IApplication preInit = Application.Create ();
+        using View root = new () { App = app, Frame = new Rectangle (0, 0, 30, 15) };
+        View bridge = new () { App = preInit, Frame = new Rectangle (0, 0, 25, 12) };
+        View view = operation == "TextView.Text" ? new TextView () : new View ();
+        root.Add (bridge);
+        bridge.Add (view);
+        view.Frame = new Rectangle (0, 0, 10, 5);
+        view.SetContentSize (new Size (20, 20));
+        view.Text = "before";
+        view.Title = "before";
+
+        if (operation == "TextWithLayout")
+        {
+            view.Width = Dim.Fill ();
+        }
+
+        root.BeginInit ();
+        root.EndInit ();
+        root.NeedsLayout = bridge.NeedsLayout = view.NeedsLayout = false;
+        root.ClearNeedsDraw ();
+        var notifications = 0;
+        view.TextChanging += (_, _) => notifications++;
+        view.TextChanged += (_, _) => notifications++;
+        view.TitleChanging += (_, _) => notifications++;
+        view.TitleChanged += (_, _) => notifications++;
+        view.VisibleChanging += (_, _) => notifications++;
+        view.VisibleChanged += (_, _) => notifications++;
+        view.EnabledChanged += (_, _) => notifications++;
+        view.CanFocusChanged += (_, _) => notifications++;
+        view.WidthChanging += (_, _) => notifications++;
+        view.HeightChanging += (_, _) => notifications++;
+        view.FrameChanged += (_, _) => notifications++;
+        view.ViewportChanged += (_, _) => notifications++;
+        view.ContentSizeChanging += (_, _) => notifications++;
+        view.ContentSizeChanged += (_, _) => notifications++;
+        view.SchemeChanging += (_, _) => notifications++;
+        view.SchemeChanged += (_, _) => notifications++;
+        view.Border.ThicknessChanged += (_, _) => notifications++;
+
+        (Action Mutate, Func<object?> Current) change = operation switch
+        {
+            "Text" or "TextWithLayout" => (() => view.Text = "after", () => view.Text),
+            "TextView.Text" => (() => ((TextView)view).Text = "after", () => ((TextView)view).Text),
+            "Title" => (() => view.Title = "after", () => view.Title),
+            "Visible" => (() => view.Visible = false, () => view.Visible),
+            "Enabled" => (() => view.Enabled = false, () => view.Enabled),
+            "CanFocus" => (() => view.CanFocus = !view.CanFocus, () => view.CanFocus),
+            "X" => (() => view.X = 2, () => view.X),
+            "Y" => (() => view.Y = 2, () => view.Y),
+            "Width" => (() => view.Width = 12, () => view.Width),
+            "Height" => (() => view.Height = 6, () => view.Height),
+            "Frame" => (() => view.Frame = new Rectangle (1, 1, 12, 6), () => view.Frame),
+            "ViewportLocation" => (() => view.Viewport = view.Viewport with { X = 1 }, () => view.Viewport),
+            "ViewportSize" => (() => view.Viewport = view.Viewport with { Width = 12 }, () => view.Viewport),
+            "ViewportSettings" => (() => view.ViewportSettings |= ViewportSettingsFlags.HasVerticalScrollBar, () => view.ViewportSettings),
+            "SetContentWidth" => (() => view.SetContentWidth (30), () => view.GetContentSize ()),
+            "SetContentHeight" => (() => view.SetContentHeight (30), () => view.GetContentSize ()),
+            "SetContentSize" => (() => view.SetContentSize (new Size (30, 30)), () => view.GetContentSize ()),
+            "TextAlignment" => (() => view.TextAlignment = Alignment.End, () => view.TextAlignment),
+            "VerticalTextAlignment" => (() => view.VerticalTextAlignment = Alignment.End, () => view.VerticalTextAlignment),
+            "TextDirection" => (() => view.TextDirection = TextDirection.TopBottom_LeftRight, () => view.TextDirection),
+            "PreserveTrailingSpaces" => (() => view.PreserveTrailingSpaces = !view.PreserveTrailingSpaces, () => view.PreserveTrailingSpaces),
+            "HotKeySpecifier" => (() => view.HotKeySpecifier = new Rune ('_'), () => view.HotKeySpecifier),
+            "Scheme" => (() => view.SetScheme (new Scheme ()), () => view.HasScheme),
+            "BorderStyle" => (() => view.BorderStyle = LineStyle.Double, () => view.BorderStyle),
+            "Border.Thickness" => (() => view.Border.Thickness = new Thickness (1), () => view.Border.Thickness),
+            "Border.Settings" => (() => view.Border.Settings |= BorderSettings.Tab, () => view.Border.Settings),
+            "ShadowStyle" => (() => view.ShadowStyle = ShadowStyles.Opaque, () => view.ShadowStyle),
+            _ => throw new ArgumentOutOfRangeException (nameof (operation))
+        };
+
+        object? before = change.Current ();
+        string formatterText = view.TextFormatter.Text;
+        Thickness borderThickness = view.Border.Thickness;
+        Rectangle frame = view.Frame;
+
+        Assert.IsType<InvalidOperationException> (OnWorker (change.Mutate));
+        Assert.Equal (before, change.Current ());
+        Assert.Equal (formatterText, view.TextFormatter.Text);
+        Assert.Equal (borderThickness, view.Border.Thickness);
+        Assert.Equal (frame, view.Frame);
+        Assert.Equal (0, notifications);
+        Assert.False (root.NeedsLayout);
+        Assert.False (bridge.NeedsLayout);
+        Assert.False (view.NeedsLayout);
+        Assert.False (root.SubViewNeedsDraw);
+        Assert.False (view.NeedsDraw);
+    }
+
+    // Codex - GPT-6
+    [Theory]
+    [InlineData (false)]
+    [InlineData (true)]
+    public void WorkerTextMutation_OnlyChecksTheAffectedBranch (bool checkedDescendant)
+    {
+        using IApplication app = CreateApp ();
+        using View root = new () { Frame = new Rectangle (0, 0, 20, 5) };
+        View target = new () { Text = "before", Frame = new Rectangle (0, 0, 8, 2) };
+        View associated = new () { App = app, Frame = new Rectangle (checkedDescendant ? 0 : 10, 0, 8, 2) };
+        root.Add (target);
+        (checkedDescendant ? target : root).Add (associated);
+
+        Exception? error = OnWorker (() => target.Text = "after");
+
+        if (checkedDescendant)
+        {
+            Assert.IsType<InvalidOperationException> (error);
+            Assert.Equal ("before", target.Text);
+
+            return;
+        }
+
+        Assert.Null (error);
+        Assert.Equal ("after", target.Text);
+    }
+
+    // Codex - GPT-6
+    [Fact]
+    public void WorkerFrameMutation_RejectsAnIntersectingCheckedSiblingBeforeChangingGeometry ()
+    {
+        using IApplication app = CreateApp ();
+        using View root = new () { Frame = new Rectangle (0, 0, 20, 5) };
+        View target = new () { Frame = new Rectangle (0, 0, 5, 2) };
+        View sibling = new () { App = app, Frame = new Rectangle (10, 0, 5, 2) };
+        root.Add (target, sibling);
+        Rectangle before = target.Frame;
+        root.ClearNeedsDraw ();
+
+        Assert.IsType<InvalidOperationException> (OnWorker (() => target.Frame = before with { X = 10 }));
+
+        Assert.Equal (before, target.Frame);
+        Assert.False (root.SubViewNeedsDraw);
+        Assert.False (sibling.NeedsDraw);
+    }
+
+    // Codex - GPT-6
+    [Fact]
+    public void WorkerTextMutation_ObservesAssociationChangesAboveAnExplicitlyAssociatedBranch ()
+    {
+        using IApplication app = CreateApp ();
+        using IApplication preInit = Application.Create ();
+        using View root = new ();
+        View branch = new () { App = preInit };
+        View target = new ();
+        root.Add (branch);
+        branch.Add (target);
+
+        Assert.Null (OnWorker (() => target.Text = "before"));
+        root.App = app;
+        Assert.IsType<InvalidOperationException> (OnWorker (() => target.Text = "denied"));
+        Assert.Equal ("before", target.Text);
+
+        root.App = null;
+        Assert.Null (OnWorker (() => target.Text = "after"));
+        Assert.Equal ("after", target.Text);
     }
 
     // Codex - GPT-6

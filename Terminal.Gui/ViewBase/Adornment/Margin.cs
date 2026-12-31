@@ -63,6 +63,7 @@ public class Margin : AdornmentImpl
             {
                 return;
             }
+            Parent?.VerifyMutationAccess (invalidateSuperView: true, operation: nameof (ShadowStyle));
             field = value;
 
             if (field is null)

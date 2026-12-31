@@ -363,6 +363,7 @@ public partial class View : IDisposable, ISupportInitializeNotification
                 return;
             }
 
+            VerifyMutationAccess (invalidateSuperView: HasFocus || (value && CanFocus && Visible));
             field = value;
 
             if (!field && HasFocus)
@@ -410,6 +411,8 @@ public partial class View : IDisposable, ISupportInitializeNotification
             {
                 return;
             }
+
+            VerifyMutationAccess (invalidateSuperView: true);
 
             if (OnVisibleChanging ())
             {
@@ -566,6 +569,8 @@ public partial class View : IDisposable, ISupportInitializeNotification
             {
                 return;
             }
+
+            VerifyMutationAccess ();
 
             if (OnTitleChanging (ref value))
             {

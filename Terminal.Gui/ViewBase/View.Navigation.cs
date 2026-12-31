@@ -286,6 +286,11 @@ public partial class View // Focus and cross-view navigation management (TabStop
                 return;
             }
 
+            if (HasFocus || (value && Visible && SuperView is { Focused: null }))
+            {
+                VerifyMutationAccess (invalidateSuperView: true);
+            }
+
             _canFocus = value;
 
             if (TabStop is null && _canFocus)
@@ -596,7 +601,7 @@ public partial class View // Focus and cross-view navigation management (TabStop
     /// <exception cref="InvalidOperationException"></exception>
     private (bool focusSet, bool cancelled) SetHasFocusTrue (View? currentFocusedView, bool traversingUp = false)
     {
-        VerifySubtreeAccess ();
+        VerifyMutationAccess (invalidateSuperView: true);
 
         Debug.Assert (SuperView is null || IsInHierarchy (SuperView, this));
 
@@ -794,7 +799,7 @@ public partial class View // Focus and cross-view navigation management (TabStop
     /// <exception cref="InvalidOperationException"></exception>
     private void SetHasFocusFalse (View? newFocusedView, bool traversingDown = false)
     {
-        VerifySubtreeAccess ();
+        VerifyMutationAccess (invalidateSuperView: true);
 
         // Pre-conditions
         if (!_hasFocus)

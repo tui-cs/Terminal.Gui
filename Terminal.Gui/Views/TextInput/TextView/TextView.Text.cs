@@ -178,6 +178,8 @@ public partial class TextView
         }
         set
         {
+            VerifyMutationAccess ();
+
             // Raise View.TextChanging so subscribers holding a View reference can cancel.
             if (OnTextChanging (value))
             {

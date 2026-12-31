@@ -28,6 +28,11 @@ public abstract class AdornmentImpl : IAdornment
                 return;
             }
 
+            if (View is { })
+            {
+                value?.VerifyMutationAccess (invalidateSuperView: true, operation: nameof (Parent));
+            }
+
             int count = View is { } view && ReferenceEquals (view.Adornment, this) ? view.ExplicitApplicationCount : 0;
             field?.FrameChanged -= ParentOnFrameChanged;
             field?.AdjustExplicitApplicationCount (-count);
@@ -58,6 +63,7 @@ public abstract class AdornmentImpl : IAdornment
                 return;
             }
 
+            Parent?.VerifyMutationAccess (invalidateSuperView: true, operation: nameof (Thickness));
             field = value;
 
             OnThicknessChanged ();
@@ -208,6 +214,8 @@ public abstract class AdornmentImpl : IAdornment
         get => View?.ViewportSettings ?? field;
         set
         {
+            Parent?.VerifyAccessIfEnabled (nameof (ViewportSettings));
+            View?.VerifyMutationAccess (invalidateSuperView: true, operation: nameof (ViewportSettings));
             field = value;
 
             if (View is { } v)
