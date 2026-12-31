@@ -28,10 +28,11 @@ public abstract class AdornmentImpl : IAdornment
                 return;
             }
 
+            int count = View is { } view && ReferenceEquals (view.Adornment, this) ? view.ExplicitApplicationCount : 0;
             field?.FrameChanged -= ParentOnFrameChanged;
-            field?.AdjustExplicitApplicationCount (-(View?.ExplicitApplicationCount ?? 0));
+            field?.AdjustExplicitApplicationCount (-count);
             field = value;
-            field?.AdjustExplicitApplicationCount (View?.ExplicitApplicationCount ?? 0);
+            field?.AdjustExplicitApplicationCount (count);
             field?.FrameChanged += ParentOnFrameChanged;
             View?.RefreshThreadAccessApplication ();
 
@@ -82,7 +83,24 @@ public abstract class AdornmentImpl : IAdornment
     ///     <see langword="null"/> until the adornment actually needs <see cref="View"/>-level functionality
     ///     (rendering, SubViews, mouse, arrangement, shadow).
     /// </summary>
-    public AdornmentView? View { get; internal set; }
+    public AdornmentView? View
+    {
+        get;
+        internal set
+        {
+            if (field is { } previous && ReferenceEquals (previous.Adornment, this))
+            {
+                Parent?.AdjustExplicitApplicationCount (-previous.ExplicitApplicationCount);
+            }
+
+            field = value;
+
+            if (value is { } current && ReferenceEquals (current.Adornment, this))
+            {
+                Parent?.AdjustExplicitApplicationCount (current.ExplicitApplicationCount);
+            }
+        }
+    }
 
     /// <summary>
     ///     Explicit <see cref="IAdornment"/> implementation — exposes <see cref="View"/> as

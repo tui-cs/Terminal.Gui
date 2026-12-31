@@ -7,8 +7,11 @@ public partial class View
     // Cache the association, not the switch: changing the application's diagnostics setting takes effect immediately.
     // Unassociated trees have no application, so their setters do not walk to the root when diagnostics are disabled.
     private IApplication? _threadAccessApplication;
+    // Adornment ownership can change through an external IAdornment implementation.
+    private AdornmentView? _threadAccessAdornment;
     private int _explicitApplicationCount;
     internal int ExplicitApplicationCount => _explicitApplicationCount;
+    private bool HasIndependentSubViewApplications => _explicitApplicationCount > (_app is null ? 0 : 1) + (_hasCustomApplication ? 1 : 0);
 
     private bool _hasCustomApplication;
 
@@ -25,7 +28,7 @@ public partial class View
     [MethodImpl (MethodImplOptions.AggressiveInlining)]
     internal void VerifyAccessIfEnabled ([CallerMemberName] string operation = "")
     {
-        IApplication? app = _threadAccessApplication;
+        IApplication? app = GetThreadAccessApplication ();
 
         if (app is not IApplicationThreadAccess { ThreadAccessChecksEnabled: true })
         {
@@ -34,6 +37,9 @@ public partial class View
 
         VerifyAccess (app, operation);
     }
+
+    private IApplication? GetThreadAccessApplication () =>
+        _threadAccessAdornment is { } adornment ? adornment.App : _threadAccessApplication;
 
     private void VerifyAccess (IApplication? app, string operation)
     {
@@ -79,14 +85,19 @@ public partial class View
     // Association changes must validate both the old tree and its destination before the first side effect.
     internal void VerifyAssociationAccess (IApplication? destination, string operation)
     {
-        VerifyAccessIfEnabled (operation);
-
         if (destination is IApplicationThreadAccess { ThreadAccessChecksEnabled: true })
         {
             VerifyAccess (destination, operation);
         }
 
-        if (_explicitApplicationCount == (_app is null ? 0 : 1) + (_hasCustomApplication ? 1 : 0))
+        VerifySubtreeAccess (operation);
+    }
+
+    internal void VerifySubtreeAccess ([CallerMemberName] string operation = "")
+    {
+        VerifyAccessIfEnabled (operation);
+
+        if (!HasIndependentSubViewApplications)
         {
             return;
         }
@@ -98,7 +109,7 @@ public partial class View
                 continue;
             }
 
-            subView.VerifyAssociationAccess (destination, operation);
+            subView.VerifySubtreeAccess (operation);
         }
 
         VerifyAdornment (Margin.View);
@@ -114,14 +125,23 @@ public partial class View
                 return;
             }
 
-            view.VerifyAssociationAccess (destination, operation);
+            view.VerifySubtreeAccess (operation);
         }
     }
 
     internal void RefreshThreadAccessApplication ()
     {
         IApplication? app = App;
-        bool hasCustomApplication = this is not AdornmentView && _app is null && !ReferenceEquals (app, SuperView?._threadAccessApplication);
+        // A direct AdornmentView can also be added as a regular SubView, where its owner is independent of its SuperView.
+        bool hasCustomApplication = this is AdornmentView
+                                        ? SuperView is not null
+                                        : _app is null && !ReferenceEquals (app, SuperView?.GetThreadAccessApplication ());
+        AdornmentView? liveAdornment = this as AdornmentView;
+
+        if (liveAdornment is null && _app is null && !hasCustomApplication)
+        {
+            liveAdornment = SuperView?._threadAccessAdornment;
+        }
 
         if (hasCustomApplication != _hasCustomApplication)
         {
@@ -129,12 +149,16 @@ public partial class View
             _hasCustomApplication = hasCustomApplication;
         }
 
-        if (ReferenceEquals (_threadAccessApplication, app))
+        // A live association must not retain the former owner in the cache.
+        IApplication? cachedApplication = liveAdornment is null ? app : null;
+
+        if (ReferenceEquals (_threadAccessApplication, cachedApplication) && ReferenceEquals (_threadAccessAdornment, liveAdornment))
         {
             return;
         }
 
-        _threadAccessApplication = app;
+        _threadAccessApplication = cachedApplication;
+        _threadAccessAdornment = liveAdornment;
 
         foreach (View subView in InternalSubViews)
         {
@@ -148,7 +172,7 @@ public partial class View
 
     /// <summary>Refreshes cached thread-access association after a custom <see cref="GetApp"/> owner changes.</summary>
     /// <remarks>
-    ///     Standard App, SuperView, and adornment ownership changes refresh automatically. To implement another ownership
+    ///     Standard App, SuperView, and adornment ownership changes are tracked automatically. To implement another ownership
     ///     relationship, call this method after establishing the initial owner in the constructor. For later changes,
     ///     call <see cref="VerifyAccess(string)"/> before changing the owner, then call this method afterwards.
     ///     The destination application is also checked before updating the diagnostic cache.
@@ -176,7 +200,7 @@ public partial class View
             return;
         }
 
-        for (View? view = this; view is not null; view = view.SuperView ?? (view as AdornmentView)?.Adornment?.Parent)
+        for (View? view = this; view is not null; view = view.SuperView ?? (view as AdornmentView)?.RegisteredAdornment?.Parent)
         {
             view._explicitApplicationCount += delta;
         }

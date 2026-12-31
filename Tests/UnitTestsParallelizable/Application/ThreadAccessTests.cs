@@ -107,11 +107,118 @@ public class ThreadAccessTests
     [Fact]
     public void ViewDisposal_AfterApplicationDisposal_DoesNotRecreateMouseServices ()
     {
-        Mock<IApplication> app = new (MockBehavior.Strict);
-        app.SetupGet (a => a.Initialized).Returns (false);
-        using View view = new () { App = app.Object };
+        Mock<IApplication> app = new ();
+        using View view = new ();
+        // Codex - GPT-6
+        View subView = new ();
+        view.Add (subView);
+        view.App = app.Object;
         view.Dispose ();
+        Assert.True (subView.IsDisposed);
         app.VerifyGet (a => a.Mouse, Times.Never);
+    }
+
+    // Codex - GPT-6
+    [Fact]
+    public void WorkerDisposeMixedTree_FailsBeforeDisposalNotification ()
+    {
+        using IApplication app = CreateApp ();
+        using View root = new ();
+        root.Add (new View { App = app });
+        var notified = false;
+        root.Disposing += (_, _) => notified = true;
+
+        Assert.IsType<InvalidOperationException> (OnWorker (root.Dispose));
+
+        Assert.False (notified);
+        Assert.Single (root.SubViews);
+        Assert.False (root.IsDisposed);
+    }
+
+    // Codex - GPT-6
+    [Theory]
+    [InlineData (false)]
+    [InlineData (true)]
+    public void WorkerLayoutInvalidation_RejectsMixedAssociationsBeforeChangingAnyFlags (bool checkedAncestor)
+    {
+        using IApplication app = CreateApp ();
+        using View root = new () { App = checkedAncestor ? app : null };
+        using IApplication preInit = Application.Create ();
+        View subView = new () { App = checkedAncestor ? preInit : app };
+        root.Add (subView);
+        root.NeedsLayout = false;
+        subView.NeedsLayout = false;
+        View target = checkedAncestor ? subView : root;
+
+        Assert.IsType<InvalidOperationException> (OnWorker (target.SetNeedsLayout));
+
+        Assert.False (root.NeedsLayout);
+        Assert.False (subView.NeedsLayout);
+    }
+
+    // Codex - GPT-6
+    [Theory]
+    [InlineData (false)]
+    [InlineData (true)]
+    public void WorkerDrawInvalidation_RejectsMixedAssociationsBeforeChangingAnyFlags (bool checkedAncestor)
+    {
+        using IApplication app = CreateApp ();
+        using IApplication preInit = Application.Create ();
+        using View root = new () { Width = 10, Height = 5, App = checkedAncestor ? app : null };
+        View subView = new () { Frame = new Rectangle (0, 0, 2, 1), App = checkedAncestor ? preInit : app };
+        root.Add (subView);
+        root.ClearNeedsDraw ();
+        View target = checkedAncestor ? subView : root;
+
+        Assert.IsType<InvalidOperationException> (OnWorker (() => target.SetNeedsDraw (new Rectangle (0, 0, 2, 1))));
+
+        Assert.Equal (Rectangle.Empty, root.NeedsDrawRect);
+        Assert.Equal (Rectangle.Empty, subView.NeedsDrawRect);
+        Assert.False (root.SubViewNeedsDraw);
+    }
+
+    // Codex - GPT-6
+    [Fact]
+    public void WorkerDrawInvalidation_AllowsRegionsOutsideCheckedSubView ()
+    {
+        using IApplication app = CreateApp ();
+        using View root = new () { Width = 10, Height = 5 };
+        View subView = new () { Frame = new Rectangle (5, 0, 2, 1), App = app };
+        root.Add (subView);
+        root.ClearNeedsDraw ();
+        Rectangle dirtyRegion = new (0, 0, 2, 1);
+
+        Assert.Null (OnWorker (() => root.SetNeedsDraw (dirtyRegion)));
+
+        Assert.Equal (dirtyRegion, root.NeedsDrawRect);
+        Assert.Equal (Rectangle.Empty, subView.NeedsDrawRect);
+    }
+
+    // Codex - GPT-6
+    [Theory]
+    [InlineData (false)]
+    [InlineData (true)]
+    public void WorkerFocusTransition_DoesNotNotifyOrMutateCheckedSubView (bool losingFocus)
+    {
+        using IApplication app = CreateApp ();
+        using View root = new () { CanFocus = true };
+        View subView = new () { CanFocus = true, App = app };
+        root.Add (subView);
+
+        if (losingFocus)
+        {
+            root.SetFocus ();
+            Assert.True (subView.HasFocus);
+        }
+
+        var notified = false;
+        subView.HasFocusChanging += (_, _) => notified = true;
+
+        Assert.IsType<InvalidOperationException> (OnWorker (() => root.HasFocus = !losingFocus));
+
+        Assert.False (notified);
+        Assert.Equal (losingFocus, subView.HasFocus);
+        Assert.Equal (losingFocus, root.HasFocus);
     }
 
     [Theory]
@@ -396,6 +503,90 @@ public class ThreadAccessTests
         app.Popovers.DeRegister (popover);
     }
 
+    // Codex - GPT-6
+    [Theory]
+    [InlineData (false)]
+    [InlineData (true)]
+    public void ExternalAdornmentTrees_ResolveApplicationAfterOwnerChanges (bool constructedDirectly)
+    {
+        using IApplication app = CreateApp ();
+        using View owner = new ();
+        Border adornment = new ();
+        if (!constructedDirectly)
+        {
+            adornment.Parent = owner;
+        }
+
+        using AdornmentView adornmentView = constructedDirectly ? new AdornmentView (adornment) : adornment.GetOrCreateView ();
+        View subView = new ();
+        adornmentView.Add (subView);
+
+        Assert.Null (OnWorker (() => subView.Text = "detached"));
+        owner.App = app;
+        adornment.Parent = owner;
+
+        Assert.Same (app, adornmentView.App);
+        Assert.IsType<InvalidOperationException> (OnWorker (() => adornmentView.Title = "wrong thread"));
+        Assert.IsType<InvalidOperationException> (OnWorker (() => subView.Text = "wrong thread"));
+        Assert.Equal ("detached", subView.Text);
+
+        adornment.Parent = null;
+        Assert.Null (OnWorker (() => subView.Text = "detached again"));
+    }
+
+    // Codex - GPT-6
+    [Theory]
+    [InlineData (false)]
+    [InlineData (true)]
+    public void Begin_ValidatesExistingApplicationsBeforeClearingResultOrNotifying (bool associateSubView)
+    {
+        using IApplication source = CreateApp ();
+        using Runnable runnable = new () { Result = "saved" };
+
+        if (associateSubView)
+        {
+            runnable.Add (new View { App = source });
+        }
+        else
+        {
+            runnable.App = source;
+        }
+
+        var notified = false;
+        runnable.IsRunningChanging += (_, _) => notified = true;
+
+        Assert.IsType<InvalidOperationException> (OnWorker (() =>
+                                                          {
+                                                              using IApplication destination = CreateApp ();
+                                                              destination.Begin (runnable);
+                                                          }));
+
+        Assert.Equal ("saved", runnable.Result);
+        Assert.False (notified);
+        Assert.False (runnable.IsRunning);
+    }
+
+    // Codex - GPT-6
+    [Fact]
+    public void Run_RejectsWorkerForAlreadyBegunSession ()
+    {
+        using IApplication app = CreateApp ();
+        using Runnable runnable = new ();
+        SessionToken token = app.Begin (runnable)!;
+        app.StopAfterFirstIteration = true;
+
+        try
+        {
+            Assert.IsType<InvalidOperationException> (OnWorker (() => app.Run (runnable)));
+            Assert.Same (runnable, token.Runnable);
+            Assert.True (runnable.IsRunning);
+        }
+        finally
+        {
+            app.End (token);
+        }
+    }
+
     [Theory]
     [InlineData ("Parent")]
     [InlineData ("Thickness")]
@@ -606,23 +797,103 @@ public class ThreadAccessTests
         Assert.Equal (1, modalChanged);
     }
 
-    [Fact]
-    public void DisposeDuringStopPreNotification_DoesNotDuplicateFinalNotifications ()
+    // Codex - GPT-6
+    [Theory]
+    [InlineData ("allow")]
+    [InlineData ("veto")]
+    [InlineData ("throw")]
+    public void DisposeDuringStopPreNotification_CompletesSessionOnce (string outcome)
     {
         using IApplication app = CreateApp ();
         using Runnable runnable = new ();
         SessionToken owner = app.Begin (runnable)!;
         var runningChanged = 0;
-        runnable.IsRunningChanging += (_, _) => app.Dispose ();
-        runnable.IsRunningChanged += (_, _) => runningChanged++;
+        var modalChanged = 0;
+        InvalidOperationException failure = new ("stop notification");
+        runnable.IsRunningChanging += (_, args) =>
+                                      {
+                                          app.Dispose ();
+                                          args.Cancel = outcome == "veto";
 
-        app.End (owner);
+                                          if (outcome == "throw")
+                                          {
+                                              throw failure;
+                                          }
+                                      };
+        runnable.IsRunningChanged += (_, _) => runningChanged++;
+        runnable.IsModalChanged += (_, _) => modalChanged++;
+
+        Assert.Same (outcome == "throw" ? failure : null, Record.Exception (() => app.End (owner)));
 
         Assert.Equal (1, runningChanged);
+        Assert.Equal (1, modalChanged);
         Assert.False (runnable.IsRunning);
+        Assert.False (runnable.IsModal);
         Assert.Null (owner.Runnable);
         Assert.False (app.Initialized);
         Assert.Null (app.Driver);
+    }
+
+    // Codex - GPT-6
+    [Fact]
+    public void ResetDuringStopPreNotification_RaisesSessionEndedOnce ()
+    {
+        using IApplication app = CreateApp ();
+        using Runnable runnable = new ();
+        SessionToken owner = app.Begin (runnable)!;
+        var sessionsEnded = 0;
+        app.SessionEnded += (_, args) =>
+                            {
+                                Assert.Same (owner, args.State);
+                                Assert.Null (owner.Runnable);
+                                sessionsEnded++;
+                            };
+        runnable.IsRunningChanging += (_, args) =>
+                                      {
+                                          app.ResetState ();
+                                          args.Cancel = true;
+                                      };
+
+        app.End (owner);
+
+        Assert.Equal (1, sessionsEnded);
+    }
+
+    // Codex - GPT-6
+    [Fact]
+    public void EndAfterReinitialization_DoesNotCancelNewDispatch ()
+    {
+        using IApplication app = CreateApp ();
+        using Runnable runnable = new ();
+        using Runnable next = new ();
+        SessionToken owner = app.Begin (runnable)!;
+        Task? pending = null;
+        var executed = false;
+        runnable.IsRunningChanging += (_, args) =>
+                                      {
+                                          app.ResetState ();
+                                          app.Init (DriverRegistry.Names.ANSI);
+                                          Assert.Null (OnWorker (() => pending = app.InvokeAsync (() => executed = true)));
+                                          args.Cancel = true;
+                                      };
+
+        app.End (owner);
+
+        Assert.Null (owner.Runnable);
+        Assert.False (pending!.IsCompleted);
+
+        SessionToken nextToken = app.Begin (next)!;
+
+        try
+        {
+            ((ApplicationImpl)app).DrainDispatches ();
+            Assert.True (pending.IsCompletedSuccessfully);
+            Assert.True (executed);
+        }
+        finally
+        {
+            app.End (nextToken);
+        }
     }
 
     [Theory]
@@ -711,6 +982,62 @@ public class ThreadAccessTests
             app.Mouse.UngrabMouse ();
             app.End (innerOwner);
             app.End (outerOwner);
+        }
+    }
+
+    // Codex - GPT-6
+    [Fact]
+    public void End_DoesNotUngrabMouseAcquiredInModalNotification ()
+    {
+        using IApplication app = CreateApp ();
+        using Runnable first = new ();
+        using Runnable replacement = new ();
+        SessionToken firstToken = app.Begin (first)!;
+        SessionToken? replacementToken = null;
+        first.IsModalChanged += (_, _) =>
+                                {
+                                    replacementToken = app.Begin (replacement);
+                                    app.Mouse.GrabMouse (replacement);
+                                };
+
+        try
+        {
+            app.Mouse.GrabMouse (first);
+            app.End (firstToken);
+
+            Assert.True (app.Mouse.IsGrabbed (replacement));
+        }
+        finally
+        {
+            if (replacementToken is not null)
+            {
+                app.End (replacementToken);
+            }
+        }
+    }
+
+    // Codex - GPT-6
+    [Fact]
+    public void End_DoesNotHidePopoverOpenedInStopNotification ()
+    {
+        using IApplication app = CreateApp ();
+        using Runnable first = new ();
+        using PopoverMenu popover = new ();
+        SessionToken firstToken = app.Begin (first)!;
+        ApplicationPopover popovers = app.Popovers!;
+        popovers.Register (popover);
+        first.IsRunningChanging += (_, _) => popovers.Show (popover);
+
+        try
+        {
+            app.End (firstToken);
+
+            Assert.Same (popover, popovers.GetActivePopover ());
+            Assert.True (popover.Visible);
+        }
+        finally
+        {
+            popovers.DeRegister (popover);
         }
     }
 

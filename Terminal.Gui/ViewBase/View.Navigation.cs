@@ -28,7 +28,7 @@ public partial class View // Focus and cross-view navigation management (TabStop
     /// </returns>
     public bool AdvanceFocus (NavigationDirection direction, TabBehavior? behavior)
     {
-        VerifyAccessIfEnabled ();
+        VerifySubtreeAccess ();
 
         //Logging.Trace ($"{Id} - {direction} {behavior}");
         if (!CanBeVisible (this)) // TODO: is this check needed?
@@ -325,7 +325,7 @@ public partial class View // Focus and cross-view navigation management (TabStop
     /// <returns><see langword="true"/> if a subview other than this was focused.</returns>
     public bool FocusDeepest (NavigationDirection direction, TabBehavior? behavior)
     {
-        VerifyAccessIfEnabled ();
+        VerifySubtreeAccess ();
 
         View? deepest = FindDeepestFocusableView (direction, behavior);
 
@@ -596,6 +596,8 @@ public partial class View // Focus and cross-view navigation management (TabStop
     /// <exception cref="InvalidOperationException"></exception>
     private (bool focusSet, bool cancelled) SetHasFocusTrue (View? currentFocusedView, bool traversingUp = false)
     {
+        VerifySubtreeAccess ();
+
         Debug.Assert (SuperView is null || IsInHierarchy (SuperView, this));
 
         //Logging.Trace ($"{Id} - {currentFocusedView?.Id} -> {Id}");
@@ -624,6 +626,10 @@ public partial class View // Focus and cross-view navigation management (TabStop
         {
             return (false, false);
         }
+
+        superViewOrParent?.VerifyAccessIfEnabled (nameof (SetHasFocusTrue));
+        superViewOrParent?.Focused?.VerifySubtreeAccess (nameof (SetHasFocusTrue));
+        currentFocusedView?.VerifyAccessIfEnabled (nameof (SetHasFocusTrue));
 
         bool previousValue = HasFocus;
 
@@ -788,6 +794,8 @@ public partial class View // Focus and cross-view navigation management (TabStop
     /// <exception cref="InvalidOperationException"></exception>
     private void SetHasFocusFalse (View? newFocusedView, bool traversingDown = false)
     {
+        VerifySubtreeAccess ();
+
         // Pre-conditions
         if (!_hasFocus)
         {
@@ -801,6 +809,8 @@ public partial class View // Focus and cross-view navigation management (TabStop
 
         var thisAsAdornment = this as AdornmentView;
         View? superViewOrParent = thisAsAdornment?.Adornment?.Parent ?? SuperView;
+
+        superViewOrParent?.VerifyAccessIfEnabled (nameof (SetHasFocusFalse));
 
         // If newFocusedVew is null, we need to find the view that should get focus, and SetFocus on it.
         if (!traversingDown && newFocusedView is null)

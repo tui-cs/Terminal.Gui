@@ -53,12 +53,15 @@ public class AdornmentView : View, IAdornmentView, IDesignable
         set
         {
             VerifyAssociationAccess (value?.Parent?.App, nameof (Adornment));
-            field?.Parent?.AdjustExplicitApplicationCount (-ExplicitApplicationCount);
+            RegisteredAdornment?.Parent?.AdjustExplicitApplicationCount (-ExplicitApplicationCount);
             field = value;
-            field?.Parent?.AdjustExplicitApplicationCount (ExplicitApplicationCount);
+            RegisteredAdornment?.Parent?.AdjustExplicitApplicationCount (ExplicitApplicationCount);
             RefreshThreadAccessApplication ();
         }
     }
+
+    internal AdornmentImpl? RegisteredAdornment =>
+        Adornment is AdornmentImpl adornment && ReferenceEquals (adornment.View, this) ? adornment : null;
 
     #region View Overrides
 

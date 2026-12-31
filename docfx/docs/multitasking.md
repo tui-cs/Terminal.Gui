@@ -67,8 +67,9 @@ Explicit `view.VerifyAccess ()` checks an initialized association even with auto
 No check depends on `SynchronizationContext.Current`, visibility, or the current top runnable.
 The session identity in a failure message is the owning `SessionToken.Id`, which remains available after the session ends.
 
-Automatic checks cache association to keep disabled checks independent of hierarchy depth. Standard App, SuperView,
-and adornment ownership changes refresh the cache automatically. To override `GetApp` with another ownership
+Automatic checks cache App and SuperView associations. Adornment trees resolve the owner's application at the time
+of the check, including directly constructed adornment views. Layout and redraw invalidation check the associations
+they will reach before changing dirty flags. To override `GetApp` with another ownership
 relationship, call `RefreshApplicationAssociation ()` after setting the initial owner in the constructor. To change
 that owner later, verify access before changing it and call `RefreshApplicationAssociation ()` afterwards.
 
@@ -84,8 +85,9 @@ notifications receive no exemption: a handler running on a worker must marshal i
 ends thread association before final resource cleanup, which also permits disposal after the loop has stopped.
 Disposal finishes releasing sessions and driver resources before rethrowing a lifecycle notification failure.
 Additional failures are logged. Errors from deferred UI cleanup are logged when that work runs; they do not prevent
-a later Begin/End or Run teardown from completing. Application disposal cannot be vetoed: after a failed or canceled
-stop pre-notification, reset still closes the session and raises its final state notifications.
+a later Begin/End or Run teardown from completing. Application disposal overrides a stop veto. If an End is already
+inside its stop notification, that End closes the session and raises the final notifications once when the callback
+returns, even if the callback vetoes the stop or throws.
 
 ## Background Operations
 

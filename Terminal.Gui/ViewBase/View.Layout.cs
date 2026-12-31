@@ -614,7 +614,7 @@ public partial class View // Layout APIs
     /// <returns><see langword="false"/>If the view could not be laid out (typically because a dependency was not ready). </returns>
     public bool Layout (Size contentSize)
     {
-        VerifyAccessIfEnabled ();
+        VerifySubtreeAccess ();
 
         bool needsDrawAfterLayout = _needsDrawAfterLayout;
         _needsDrawAfterLayout = false;
@@ -1031,7 +1031,9 @@ public partial class View // Layout APIs
     /// </remarks>
     public void SetNeedsLayout ()
     {
-        VerifyAccessIfEnabled ();
+        VerifySubtreeLayoutAccess (nameof (SetNeedsLayout));
+        SuperView?.VerifyLayoutAncestorAccess (nameof (SetNeedsLayout));
+        (this as AdornmentView)?.Adornment?.Parent?.VerifyLayoutAncestorAccess (nameof (SetNeedsLayout));
 
         if (!_suppressNeedsDrawAfterLayout)
         {
@@ -1050,6 +1052,38 @@ public partial class View // Layout APIs
         if (this is AdornmentView adornment && adornment.Adornment?.Parent is { NeedsLayout: false } adornmentParent)
         {
             adornmentParent.MarkAncestorsNeedLayout ();
+        }
+    }
+
+    private void VerifySubtreeLayoutAccess (string operation)
+    {
+        VerifyAccessIfEnabled (operation);
+
+        if (!HasIndependentSubViewApplications)
+        {
+            return;
+        }
+
+        foreach (View subView in InternalSubViews.Snapshot ())
+        {
+            if (!subView.NeedsLayout && subView.ExplicitApplicationCount > 0)
+            {
+                subView.VerifySubtreeLayoutAccess (operation);
+            }
+        }
+
+        VerifyAdornment (Margin.View);
+        VerifyAdornment (Border.View);
+        VerifyAdornment (Padding.View);
+
+        return;
+
+        void VerifyAdornment (AdornmentView? adornment)
+        {
+            if (adornment is { SubViews.Count: > 0, ExplicitApplicationCount: > 0 })
+            {
+                adornment.VerifySubtreeLayoutAccess (operation);
+            }
         }
     }
 
@@ -1104,6 +1138,18 @@ public partial class View // Layout APIs
         {
             Padding.View.MarkSubtreeNeedsLayout ();
         }
+    }
+
+    private void VerifyLayoutAncestorAccess (string operation)
+    {
+        if (NeedsLayout)
+        {
+            return;
+        }
+
+        VerifyAccessIfEnabled (operation);
+        SuperView?.VerifyLayoutAncestorAccess (operation);
+        (this as AdornmentView)?.Adornment?.Parent?.VerifyLayoutAncestorAccess (operation);
     }
 
     // Walks up the ancestor chain marking each ancestor as needing layout, without descending

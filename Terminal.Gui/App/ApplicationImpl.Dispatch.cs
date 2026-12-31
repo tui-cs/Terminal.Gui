@@ -157,7 +157,7 @@ internal partial class ApplicationImpl
         }
     }
 
-    private void EndSessionDispatches (SessionToken owner)
+    private void EndSessionDispatches (SessionToken owner, SynchronizationContext? endingContext)
     {
         UiDispatchOperation [] pending;
         InlineOutputOperation [] inlinePending;
@@ -165,6 +165,12 @@ internal partial class ApplicationImpl
 
         lock (_dispatchLock)
         {
+            // A stop notification can reset and reinitialize the application before End resumes.
+            if (!Initialized || !ReferenceEquals (SynchronizationContext, endingContext))
+            {
+                return;
+            }
+
             // End closed the owner before it stopped running; Runnable stays available to the lifecycle handlers.
             // Non-top ended tokens remain in SessionStack until the sessions above them end.
             HasEndedSession = true;

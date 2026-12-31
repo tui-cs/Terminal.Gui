@@ -61,7 +61,7 @@ public partial class View : IDisposable, ISupportInitializeNotification
     /// <summary>Performs application-defined tasks associated with freeing, releasing, or resetting unmanaged resource.</summary>
     public void Dispose ()
     {
-        VerifyAccessIfEnabled ();
+        VerifySubtreeAccess ();
 
         // Do not change this code. Put cleanup code in 'Dispose(bool disposing)' method
         Disposing?.Invoke (this, EventArgs.Empty);
@@ -275,7 +275,7 @@ public partial class View : IDisposable, ISupportInitializeNotification
     /// </remarks>
     public virtual void BeginInit ()
     {
-        VerifyAccessIfEnabled ();
+        VerifySubtreeAccess ();
 
         if (IsInitialized)
         {
@@ -311,7 +311,7 @@ public partial class View : IDisposable, ISupportInitializeNotification
     /// </remarks>
     public virtual void EndInit ()
     {
-        VerifyAccessIfEnabled ();
+        VerifySubtreeAccess ();
 
         if (IsInitialized)
         {

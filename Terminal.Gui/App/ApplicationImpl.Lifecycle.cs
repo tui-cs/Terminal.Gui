@@ -111,6 +111,7 @@ internal partial class ApplicationImpl
     #region IDisposable Implementation
 
     private bool _disposed;
+    private int _disposeInProgress;
 
     /// <summary>
     ///     Disposes the application instance and releases all resources.
@@ -140,14 +141,14 @@ internal partial class ApplicationImpl
     /// </param>
     protected virtual void Dispose (bool disposing)
     {
-        if (_disposed)
+        if (!disposing || Interlocked.CompareExchange (ref _disposeInProgress, 1, 0) != 0)
         {
             return;
         }
 
         try
         {
-            if (!disposing)
+            if (_disposed)
             {
                 return;
             }
@@ -159,6 +160,7 @@ internal partial class ApplicationImpl
             // The legacy singleton supports Init/Dispose/Init. Modern instances stay disposed even when a
             // notification failed: DisposeCore has already completed teardown before rethrowing that failure.
             _disposed = this != _instance;
+            Volatile.Write (ref _disposeInProgress, 0);
         }
     }
 
@@ -242,51 +244,7 @@ internal partial class ApplicationImpl
         // leave another session running or prevent restoration of terminal modes by the driver.
         foreach (SessionToken token in SessionStack!.Reverse ())
         {
-            if (token.Runnable is null)
-            {
-                continue;
-            }
-
-            Cleanup (() => End (token));
-
-            // Disposal cannot honor a stop veto or leave a session active after a pre-notification throws.
-            if (token.Runnable is not { } runnable)
-            {
-                continue;
-            }
-
-            // An End already in progress (including Dispose called by its pre-notification) owns the final
-            // notifications. Force only an unclaimed session after a veto or failed pre-notification.
-            if (!token.TryClaimEnd ())
-            {
-                // Reset still releases its cached top reference; the in-flight End owns runnable state and events.
-                Interlocked.CompareExchange (ref _topRunnable, null, runnable);
-
-                continue;
-            }
-
-            bool wasModal = runnable.IsModal;
-
-            lock (_sessionStackLock)
-            {
-                token.IsDispatchClosed = true;
-                Cleanup (() => runnable.SetIsRunning (false));
-                Cleanup (() => runnable.SetIsModal (false));
-                if (ReferenceEquals (TopRunnable, runnable))
-                {
-                    TopRunnable = null;
-                }
-            }
-
-            if (wasModal)
-            {
-                Cleanup (() => runnable.RaiseIsModalChangedEvent (false));
-            }
-
-            Cleanup (() => runnable.RaiseIsRunningChangedEvent (false));
-            Cleanup (() => token.Result = runnable.Result);
-            token.Runnable = null;
-            Cleanup (() => SessionEnded?.Invoke (this, new SessionTokenEventArgs (token)));
+            Cleanup (() => EndSession (token, force: true));
         }
 
         // No loop remains to marshal resource cleanup after worker disposal. Publish the end of association
