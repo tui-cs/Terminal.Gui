@@ -51,6 +51,25 @@ public class CsvEditorTests
         }
     }
 
+    [Theory]
+    [InlineData ("")]
+    [InlineData ("\r\n")]
+    public void ReadCsv_RejectsFilesWithoutAHeader (string contents)
+    {
+        string file = Path.GetTempFileName ();
+
+        try
+        {
+            File.WriteAllText (file, contents);
+
+            Assert.Throws<InvalidDataException> (() => CsvEditor.ReadCsv (file, out _));
+        }
+        finally
+        {
+            File.Delete (file);
+        }
+    }
+
     [Fact]
     public void ReadCsv_KeepsAHeaderOnlyFileAsASingleCommaDelimitedColumn ()
     {

@@ -411,12 +411,11 @@ public class CsvEditor : Scenario
 
     private void Open (string filename)
     {
-        var lineNumber = 0;
         _currentFile = null;
 
         try
         {
-            SetTable (ReadCsv (filename, out lineNumber));
+            SetTable (ReadCsv (filename, out _));
 
             // Only set the current filename if we successfully loaded the entire file
             _currentFile = filename;
@@ -427,15 +426,14 @@ public class CsvEditor : Scenario
         }
         catch (Exception ex)
         {
-            MessageBox.ErrorQuery (_tableView!.App!, "Open Failed", $"Error on line {lineNumber}{Environment.NewLine}{ex.Message}", "Ok");
+            MessageBox.ErrorQuery (_tableView!.App!, "Open Failed", ex.Message, "Ok");
         }
     }
 
     private void Quit () => _tableView?.App?.RequestStop ();
 
-    internal static DataTable ReadCsv (string filename, out int lineNumber)
+    internal static DataTable ReadCsv (string filename, out int recordCount)
     {
-        lineNumber = 0;
         CsvReaderOptions options = new ()
         {
             Separator = ',',
@@ -443,16 +441,22 @@ public class CsvEditor : Scenario
             MissingField = CsvMissingFieldHandling.Throw
         };
         using CsvReader reader = CsvReader.FromFile (filename, options);
+        IReadOnlyList<string> headers = reader.Headers;
+
+        if (headers.Count == 0)
+        {
+            throw new InvalidDataException ("No header record was found.");
+        }
+
         DataTable table = new ();
 
-        foreach (string header in reader.Headers)
+        foreach (string header in headers)
         {
             table.Columns.Add (header);
         }
 
         while (reader.Read ())
         {
-            lineNumber++;
             DataRow row = table.Rows.Add ();
 
             for (var i = 0; i < table.Columns.Count; i++)
@@ -460,6 +464,8 @@ public class CsvEditor : Scenario
                 row [i] = reader.GetString (i);
             }
         }
+
+        recordCount = table.Rows.Count;
 
         return table;
     }
