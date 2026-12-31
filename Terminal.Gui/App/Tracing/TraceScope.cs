@@ -6,7 +6,7 @@ namespace Terminal.Gui.Tracing;
 /// </summary>
 internal sealed class TraceScope : IDisposable
 {
-    private readonly TraceCategory _previousCategories;
+    private readonly TraceCategory? _previousCategories;
     private readonly ITraceBackend? _previousBackend;
 
     /// <summary>
@@ -16,10 +16,10 @@ internal sealed class TraceScope : IDisposable
     /// <param name="backend">Optional backend to use. If null, uses default backend selection.</param>
     public TraceScope (TraceCategory categories, ITraceBackend? backend)
     {
-        _previousCategories = Trace.EnabledCategories;
+        _previousCategories = Trace.GetScopeCategories ();
         _previousBackend = Trace.GetAsyncLocalBackend ();
 
-        Trace.EnabledCategories = categories;
+        Trace.SetScopeCategories (categories);
 
         if (backend is { })
         {
@@ -32,7 +32,7 @@ internal sealed class TraceScope : IDisposable
     /// </summary>
     public void Dispose ()
     {
-        Trace.EnabledCategories = _previousCategories;
+        Trace.SetScopeCategories (_previousCategories);
         Trace.SetAsyncLocalBackend (_previousBackend);
     }
 }
