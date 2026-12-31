@@ -218,7 +218,7 @@ UICatalog includes built-in logging UI. Access via the **Logging** menu to:
 
 ## View Event Tracing
 
-Terminal.Gui includes a unified tracing system (in the `Terminal.Gui.Tracing` namespace) for debugging event flow through the view hierarchy. Categories can be enabled independently and are **thread-safe** (isolated per async execution context via `AsyncLocal<T>`):
+Terminal.Gui includes a unified tracing system (in the `Terminal.Gui.Tracing` namespace) for debugging event flow through the view hierarchy. Categories can be enabled independently. `Trace.EnabledCategories` applies to the whole process. Inside a `Trace.PushScope` scope, it applies only to the current async execution context, so parallel tests don't affect each other:
 
 | Category | Flag | What It Traces |
 |----------|------|----------------|

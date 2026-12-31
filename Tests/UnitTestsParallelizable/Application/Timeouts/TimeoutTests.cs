@@ -1,6 +1,8 @@
 // ReSharper disable AccessToDisposedClosure
 #pragma warning disable xUnit1031
 
+using System.Diagnostics;
+
 namespace ApplicationTests.Timeout;
 
 /// <summary>
@@ -858,8 +860,8 @@ public class TimeoutTests
                       TestContext.Current.CancellationToken);
         }
 
-        // Use iteration counter to stop when all tasks complete
-        var iterations = 0;
+        // Stop when all tasks complete. Don't count iterations, because a busy machine can run many before the tasks start.
+        Stopwatch stopwatch = Stopwatch.StartNew ();
         app.Iteration += IterationHandler;
 
         try
@@ -886,10 +888,8 @@ public class TimeoutTests
 
         void IterationHandler (object? s, EventArgs<IApplication?> e)
         {
-            iterations++;
-
-            // Stop when all tasks completed and all timeouts fired, or safety limit
-            if ((tasksCompleted.IsSet && addedCount >= THREAD_COUNT) || iterations > 200)
+            // The time limit only keeps a broken test from hanging.
+            if ((tasksCompleted.IsSet && addedCount >= THREAD_COUNT) || stopwatch.Elapsed > TimeSpan.FromSeconds (60))
             {
                 app.RequestStop ();
             }

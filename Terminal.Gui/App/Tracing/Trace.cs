@@ -27,22 +27,29 @@ namespace Terminal.Gui.Tracing;
 public static class Trace
 {
     private static readonly AsyncLocal<ITraceBackend?> _asyncLocalBackend = new ();
-    private static readonly AsyncLocal<TraceCategory> _asyncLocalEnabledCategories = new ();
+    private static readonly AsyncLocal<TraceCategory?> _asyncLocalScopeCategories = new ();
     private static readonly NullBackend _nullBackend = new ();
     private static readonly LoggingBackend _loggingBackend = new ();
 
     /// <summary>
-    ///     Gets or sets the enabled trace categories for the current async context.
-    ///     This property is thread-safe and isolated per async flow.
+    ///     Gets or sets the enabled trace categories. Inside a <see cref="PushScope"/> scope, this property applies only to
+    ///     the async flow of that scope. Otherwise, it applies to the whole process.
     /// </summary>
     [JsonConverter (typeof (TraceCategoryJsonConverter))]
     public static TraceCategory EnabledCategories
     {
-        get => TraceSettings.Defaults.EnabledCategories;
+        get => _asyncLocalScopeCategories.Value ?? TraceSettings.Defaults.EnabledCategories;
         set
         {
-            TraceSettings.Defaults.EnabledCategories = value;
-            _asyncLocalEnabledCategories.Value = value;
+            if (_asyncLocalScopeCategories.Value is null)
+            {
+                TraceSettings.Defaults.EnabledCategories = value;
+            }
+            else
+            {
+                _asyncLocalScopeCategories.Value = value;
+            }
+
             EnsureBackendIfEnabled ();
         }
     }
@@ -66,6 +73,20 @@ public static class Trace
     ///     Sets the async-local backend value (for TraceScope internal use).
     /// </summary>
     internal static void SetAsyncLocalBackend (ITraceBackend? backend) => _asyncLocalBackend.Value = backend;
+
+    /// <summary>
+    ///     Gets the categories of the current scope, or <see langword="null"/> outside a scope (for TraceScope internal use).
+    /// </summary>
+    internal static TraceCategory? GetScopeCategories () => _asyncLocalScopeCategories.Value;
+
+    /// <summary>
+    ///     Sets the categories of the current scope (for TraceScope internal use).
+    /// </summary>
+    internal static void SetScopeCategories (TraceCategory? categories)
+    {
+        _asyncLocalScopeCategories.Value = categories;
+        EnsureBackendIfEnabled ();
+    }
 
     private static void EnsureBackendIfEnabled ()
     {
