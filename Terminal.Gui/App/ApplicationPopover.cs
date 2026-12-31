@@ -141,28 +141,30 @@ public sealed class ApplicationPopover : IDisposable
     }
 
     // Deferred teardown owns the captured presentation, including across callbacks that can reopen the view.
-    internal Action? CaptureHideActivePopover (bool requestQuit = false)
+    internal Action<bool>? CaptureHideActivePopover ()
     {
         if (Volatile.Read (ref _activePopover) is not { } presentation)
         {
             return null;
         }
 
-        return () =>
-               {
-                   if (!ReferenceEquals (Volatile.Read (ref _activePopover), presentation)
-                       || presentation.View is View { IsDisposed: true })
-                   {
-                       return;
-                   }
+        return HideCapturedPresentation;
 
-                   if (requestQuit && presentation.View is View { Visible: true } view && !QuitAllowsHide (view) && view.Visible)
-                   {
-                       return;
-                   }
+        void HideCapturedPresentation (bool requestQuit)
+        {
+            if (!ReferenceEquals (Volatile.Read (ref _activePopover), presentation)
+                || presentation.View is View { IsDisposed: true })
+            {
+                return;
+            }
 
-                   HidePresentation (presentation);
-               };
+            if (requestQuit && presentation.View is View { Visible: true } view && !QuitAllowsHide (view) && view.Visible)
+            {
+                return;
+            }
+
+            HidePresentation (presentation);
+        }
     }
 
     /// <summary>

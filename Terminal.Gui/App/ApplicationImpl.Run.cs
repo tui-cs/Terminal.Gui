@@ -150,8 +150,8 @@ internal partial class ApplicationImpl
         // Set the application reference in the runnable
         runnable.SetApp (this);
 
-        // Ensure the mouse is ungrabbed
-        Mouse.UngrabMouse ();
+        // A mouse service that has not been created cannot hold a grab.
+        _mouse?.UngrabMouse ();
 
         Navigation?.SetFocused (null);
 
@@ -500,28 +500,49 @@ internal partial class ApplicationImpl
 
         // Capture the grab before any callback, including deferred work or a cancellable stop handler.
         IMouse? mouse = _mouse;
+        View? endingView = runnable as View;
         Action? ungrabMouse = mouse switch
         {
-            ApplicationMouse applicationMouse => applicationMouse.CaptureUngrabMouse (),
+            ApplicationMouse applicationMouse => applicationMouse.CaptureUngrabMouse (endingView),
             { } => mouse.UngrabMouse,
             _ => null
         };
-        Action? hidePopover = Popovers?.CaptureHideActivePopover (requestQuit: true);
+        Action<bool>? hidePopover = Popovers?.CaptureHideActivePopover ();
         ExceptionDispatchInfo? failure = null;
         var stopping = false;
 
         Trace.Lifecycle (MainThreadId.ToString (), "End", $"{(runnable as Runnable)?.ToIdentifyingString ()}");
 
-        try
-        {
-            DrainLifecycleUiWork ();
+        Notify (DrainLifecycleUiWork);
 
-            if (hidePopover is not null)
+        if (hidePopover is not null)
+        {
+            Notify (() => RunLifecycleUiWork (this, () => hidePopover (true)));
+        }
+
+        if (failure is not null)
+        {
+            bool mustEnd;
+
+            lock (_sessionStackLock)
             {
-                RunLifecycleUiWork (this, hidePopover);
+                mustEnd = token.EndRequired;
+
+                if (!mustEnd)
+                {
+                    token.EndClaimed = false;
+                }
             }
 
-            // Raise the cancellable pre-notification outside the lock, where handlers may extract Result.
+            if (!mustEnd)
+            {
+                failure.Throw ();
+            }
+        }
+
+        // A forced stop still runs its pre-notification if a popover callback failed.
+        try
+        {
             stopping = !runnable.RaiseIsRunningChanging (runnable.IsRunning, false);
         }
         catch (Exception exception)
@@ -610,12 +631,15 @@ internal partial class ApplicationImpl
             Notify (() => restoredRunnable.RaiseIsModalChangedEvent (true));
         }
 
-        if (ungrabMouse is not null && ReferenceEquals (_mouse, mouse))
+        Notify (() => RunLifecycleUiWork (this, ReleaseMouseGrab));
+        Notify (() => runnable.RaiseIsRunningChangedEvent (false));
+
+        // Completing the modal session dismisses its original presentation, even after a Quit veto.
+        if (wasModal && hidePopover is not null)
         {
-            Notify (() => RunLifecycleUiWork (this, ungrabMouse));
+            Notify (() => RunLifecycleUiWork (this, () => hidePopover (false)));
         }
 
-        Notify (() => runnable.RaiseIsRunningChangedEvent (false));
         Notify (() => token.Result = runnable.Result);
 
         lock (_dispatchLock)
@@ -640,6 +664,24 @@ internal partial class ApplicationImpl
         failure?.Throw ();
 
         return;
+
+        void ReleaseMouseGrab ()
+        {
+            if (!ReferenceEquals (SynchronizationContext, endingContext) || (mouse is not null && !ReferenceEquals (_mouse, mouse)))
+            {
+                return;
+            }
+
+            if (ungrabMouse is not null)
+            {
+                ungrabMouse ();
+
+                return;
+            }
+
+            // A callback may have been the first to access Mouse during End.
+            (_mouse as ApplicationMouse)?.UngrabMouseForEndedSession (endingView);
+        }
 
         void Notify (Action raise)
         {

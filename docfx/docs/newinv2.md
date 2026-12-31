@@ -681,8 +681,10 @@ It covers the documented base view mutation paths, including `View.Dispose ()`. 
 cleanup; retry on the UI thread, or dispose the application before its views after a stopped-loop continuation resumes
 on a worker. Custom `GetApp` owners must refresh their initial and subsequent associations.
 
-Application disposal releases sessions and driver resources before rethrowing a notification failure. A canceled stop
-cannot keep a disposed application running; reset still publishes the session's final state notifications.
+Application disposal releases sessions and driver resources before rethrowing a notification failure.
+Concurrent disposal calls wait for teardown. Reentrant disposal on the same thread returns immediately.
+Reset still publishes a session's final state notifications after a canceled stop. Completing a modal session
+dismisses its original popover presentation, even if the popover's Quit command declines.
 See [thread-access diagnostics](multitasking.md#diagnose-wrong-thread-view-mutations) for the association and cleanup contracts.
 
 ### Logging System

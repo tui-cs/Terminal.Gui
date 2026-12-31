@@ -1066,6 +1066,142 @@ public class ThreadAccessTests
         Assert.Null (owner.Runnable);
     }
 
+    // Codex - GPT-6
+    [Fact]
+    public void ConcurrentDispose_WaitsForTheActiveTeardown ()
+    {
+        using IApplication app = CreateApp ();
+        using Runnable runnable = new ();
+        SessionToken token = app.Begin (runnable)!;
+        using ManualResetEventSlim teardownEntered = new ();
+        using ManualResetEventSlim finishTeardown = new ();
+        using ManualResetEventSlim secondCallerStarted = new ();
+        using ManualResetEventSlim secondCallerReturned = new ();
+        TimeSpan timeout = TimeSpan.FromSeconds (10);
+        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
+        Exception? firstFailure = null;
+        Exception? secondFailure = null;
+        runnable.IsRunningChanging += (_, _) =>
+                                      {
+                                          teardownEntered.Set ();
+                                          Assert.True (finishTeardown.Wait (timeout, cancellationToken));
+                                      };
+        Thread first = new (() => firstFailure = Record.Exception (app.Dispose))
+        {
+            IsBackground = true
+        };
+        Thread second = new (() =>
+                             {
+                                 secondFailure = Record.Exception (() =>
+                                                                   {
+                                                                       Assert.True (teardownEntered.Wait (timeout, cancellationToken));
+                                                                       secondCallerStarted.Set ();
+                                                                       app.Dispose ();
+                                                                       Assert.False (app.Initialized);
+                                                                       Assert.Null (app.Driver);
+                                                                       Assert.Null (token.Runnable);
+                                                                   });
+                                 secondCallerReturned.Set ();
+                             })
+        {
+            IsBackground = true
+        };
+
+        first.Start ();
+        second.Start ();
+
+        try
+        {
+            Assert.True (secondCallerStarted.Wait (timeout, cancellationToken));
+            Assert.False (secondCallerReturned.Wait (TimeSpan.FromMilliseconds (100), cancellationToken));
+            Assert.True (app.Initialized);
+            Assert.NotNull (app.Driver);
+        }
+        finally
+        {
+            finishTeardown.Set ();
+            Assert.True (first.Join (timeout));
+            Assert.True (second.Join (timeout));
+        }
+
+        Assert.Null (firstFailure);
+        Assert.Null (secondFailure);
+    }
+
+    // Codex - GPT-6
+    [Fact]
+    public void Dispose_ReentrantCallOnTheDisposingThreadReturns ()
+    {
+        using IApplication app = CreateApp ();
+        using Runnable runnable = new ();
+        SessionToken token = app.Begin (runnable)!;
+        int notifications = 0;
+        runnable.IsRunningChanging += (_, _) =>
+                                      {
+                                          app.Dispose ();
+                                          notifications++;
+                                      };
+
+        Assert.Null (OnWorker (app.Dispose));
+        Assert.Equal (1, notifications);
+        Assert.False (app.Initialized);
+        Assert.Null (app.Driver);
+        Assert.Null (token.Runnable);
+    }
+
+    // Codex - GPT-6
+    [Theory]
+    [InlineData ("dispose")]
+    [InlineData ("reentrant dispose")]
+    [InlineData ("end")]
+    public void End_PopoverQuitFailureStillNotifiesWhenDisposalRequiresCompletion (string operation)
+    {
+        using IApplication app = CreateApp ();
+        using Runnable runnable = new ();
+        SessionToken token = app.Begin (runnable)!;
+        InvalidOperationException quitFailure = new ("Popover quit failed.");
+        ApplicationPopover popovers = app.Popovers!;
+        QuitCommandPopover popover = new (() =>
+                                         {
+                                             if (operation == "reentrant dispose")
+                                             {
+                                                 app.Dispose ();
+                                             }
+
+                                             throw quitFailure;
+                                         });
+        popovers.Register (popover);
+        popovers.Show (popover);
+        int notifications = 0;
+        runnable.IsRunningChanging += (_, _) =>
+                                      {
+                                          runnable.Result = "saved";
+                                          notifications++;
+                                      };
+
+        Action stop = operation == "dispose" ? app.Dispose : () => app.End (token);
+        Assert.Same (quitFailure, Record.Exception (stop));
+
+        if (operation == "end")
+        {
+            Assert.Equal (0, notifications);
+            Assert.True (runnable.IsRunning);
+            Assert.Same (runnable, token.Runnable);
+            popovers.Hide (popover);
+            app.End (token);
+        }
+        else
+        {
+            Assert.False (app.Initialized);
+            Assert.Null (app.Driver);
+        }
+
+        Assert.Equal (1, notifications);
+        Assert.Equal ("saved", token.Result);
+        Assert.False (runnable.IsRunning);
+        Assert.Null (token.Runnable);
+    }
+
     [Theory]
     [InlineData ("changing")]
     [InlineData ("changed")]
@@ -1307,6 +1443,103 @@ public class ThreadAccessTests
     }
 
     // Codex - GPT-6
+    [Theory]
+    [InlineData (false, false)]
+    [InlineData (true, false)]
+    [InlineData (true, true)]
+    public void End_ReleasesGrabsAcquiredDuringStopByTheEndingHierarchy (bool initialGrab, bool useAdornment)
+    {
+        using IApplication app = Application.Create ().Init (DriverRegistry.Names.DOTNET);
+        using Runnable runnable = new ();
+        View subView = new ();
+        runnable.Add (subView);
+        View grabView = useAdornment ? runnable.Border.GetOrCreateView () : subView;
+        SessionToken token = app.Begin (runnable)!;
+
+        if (initialGrab)
+        {
+            app.Mouse.GrabMouse (grabView);
+        }
+
+        // With no initial grab on the dotnet driver, this is the first use of Mouse.
+        runnable.IsRunningChanging += (_, _) =>
+                                      {
+                                          app.Mouse.GrabMouse (grabView);
+                                          Assert.True (app.Mouse.IsGrabbed (grabView));
+                                      };
+
+        app.End (token);
+
+        Assert.False (app.Mouse.IsGrabbed ());
+    }
+
+    // Codex - GPT-6
+    [Theory]
+    [InlineData (false)]
+    [InlineData (true)]
+    public void WorkerEnd_PreservesAGrabFromASessionStartedDuringModalNotification (bool restart)
+    {
+        using IApplication app = CreateApp ();
+        using Runnable first = new ();
+        using Runnable other = new ();
+        Runnable next = restart ? first : other;
+        SessionToken firstToken = app.Begin (first)!;
+        using ManualResetEventSlim modalNotificationEntered = new ();
+        using ManualResetEventSlim finishNotification = new ();
+        TimeSpan timeout = TimeSpan.FromSeconds (10);
+        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
+        Exception? failure = null;
+        first.IsModalChanged += OnModalChanged;
+        app.Mouse.GrabMouse (first);
+        Thread worker = new (() => failure = Record.Exception (() => app.End (firstToken)))
+        {
+            IsBackground = true
+        };
+        worker.Start ();
+        SessionToken? nextToken = null;
+
+        try
+        {
+            Assert.True (modalNotificationEntered.Wait (timeout, cancellationToken));
+            nextToken = app.Begin (next)!;
+            app.Mouse.GrabMouse (next);
+        }
+        finally
+        {
+            finishNotification.Set ();
+            Assert.True (worker.Join (timeout));
+            first.IsModalChanged -= OnModalChanged;
+        }
+
+        try
+        {
+            Assert.Null (failure);
+            ((ApplicationImpl)app).DrainDispatches ();
+            Assert.True (app.Mouse.IsGrabbed (next));
+        }
+        finally
+        {
+            if (nextToken is not null)
+            {
+                app.End (nextToken);
+            }
+        }
+
+        return;
+
+        void OnModalChanged (object? _, EventArgs<bool> args)
+        {
+            if (args.Value)
+            {
+                return;
+            }
+
+            modalNotificationEntered.Set ();
+            Assert.True (finishNotification.Wait (timeout, cancellationToken));
+        }
+    }
+
+    // Codex - GPT-6
     [Fact]
     public void End_DoesNotUngrabMouseAcquiredInModalNotification ()
     {
@@ -1448,12 +1681,14 @@ public class ThreadAccessTests
     }
 
     // Codex - GPT-6
-    [Fact]
-    public void End_RespectsAPopoverQuitVeto ()
+    [Theory]
+    [InlineData (false)]
+    [InlineData (true)]
+    public void End_DismissesTheModalSessionsPopoverDespiteQuitVeto (bool fromWorker)
     {
         using IApplication app = CreateApp ();
         using Runnable runnable = new ();
-        using QuitVetoPopover popover = new ();
+        using QuitCommandPopover popover = new (() => false);
         SessionToken owner = app.Begin (runnable)!;
         ApplicationPopover popovers = app.Popovers!;
         popovers.Register (popover);
@@ -1461,10 +1696,19 @@ public class ThreadAccessTests
 
         try
         {
-            app.End (owner);
+            if (fromWorker)
+            {
+                Assert.Null (OnWorker (() => app.End (owner)));
+                Assert.True (popover.Visible);
+                ((ApplicationImpl)app).DrainDispatches ();
+            }
+            else
+            {
+                app.End (owner);
+            }
 
-            Assert.Same (popover, popovers.GetActivePopover ());
-            Assert.True (popover.Visible);
+            Assert.False (popover.Visible);
+            Assert.Null (popovers.GetActivePopover ());
         }
         finally
         {
@@ -1472,9 +1716,9 @@ public class ThreadAccessTests
         }
     }
 
-    private sealed class QuitVetoPopover : PopoverImpl
+    private sealed class QuitCommandPopover : PopoverImpl
     {
-        public QuitVetoPopover () => AddCommand (Command.Quit, () => false);
+        public QuitCommandPopover (Func<bool?> quit) => AddCommand (Command.Quit, quit);
     }
 
     [Fact]

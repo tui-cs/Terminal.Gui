@@ -82,15 +82,19 @@ continuation to the thread pool, dispose the application first to end its associ
 
 Worker `End` still performs synchronized session bookkeeping and lifecycle notifications. With diagnostics enabled,
 core focus/popover/redraw cleanup and mouse ungrabbing wait for UI-thread iteration, the next UI-thread Begin/End,
-or Run exit. Deferred actions validate their targets so old cleanup cannot release a replacement mouse grab or
-restore focus to an ended session. User lifecycle
-notifications receive no exemption: a handler running on a worker must marshal its own UI changes. Application reset
-ends thread association before final resource cleanup, which also permits disposal after the loop has stopped.
+or Run exit. Mouse cleanup releases the original grab or one acquired in the ending runnable's hierarchy while
+teardown was in progress. A replacement session keeps its own grab. Ending a modal session dismisses its captured
+popover presentation even if the popover's Quit command declines. A later showing of the same popover stays visible.
+User lifecycle notifications receive no exemption. A handler running on a worker must marshal its own UI changes.
+
+Application reset ends thread association before final resource cleanup. A concurrent `Dispose ()` on another thread
+waits for teardown to finish, including lifecycle notifications. A reentrant call from the disposing thread returns
+immediately. To avoid a deadlock, avoid waiting in a teardown handler for a thread that is calling `Dispose ()`.
 Disposal finishes releasing sessions and driver resources before rethrowing a lifecycle notification failure.
-Additional failures are logged. Errors from deferred UI cleanup are logged when that work runs; they do not prevent
-a later Begin/End or Run teardown from completing. Application disposal overrides a stop veto. If an End is already
-inside its stop notification, that End closes the session and raises the final notifications once when the callback
-returns, even if the callback vetoes the stop or throws.
+It attempts stop notifications even when popover cleanup fails. Additional failures and errors from deferred UI
+cleanup are logged. Application disposal overrides a stop veto. If an End is already inside its stop notification,
+that End closes the session and raises the final notifications once when the callback returns, even if the callback
+vetoes the stop or throws.
 
 ## Background Operations
 

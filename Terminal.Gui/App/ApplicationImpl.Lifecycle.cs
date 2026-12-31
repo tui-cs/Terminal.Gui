@@ -110,8 +110,10 @@ internal partial class ApplicationImpl
 
     #region IDisposable Implementation
 
+    private readonly Lock _disposeLock = new ();
     private bool _disposed;
-    private int _disposeInProgress;
+    private int _disposingThreadId;
+    private TaskCompletionSource? _disposeCompletion;
 
     /// <summary>
     ///     Disposes the application instance and releases all resources.
@@ -141,26 +143,54 @@ internal partial class ApplicationImpl
     /// </param>
     protected virtual void Dispose (bool disposing)
     {
-        if (!disposing || Interlocked.CompareExchange (ref _disposeInProgress, 1, 0) != 0)
+        if (!disposing)
         {
+            return;
+        }
+
+        int threadId = Environment.CurrentManagedThreadId;
+        TaskCompletionSource? pending;
+
+        lock (_disposeLock)
+        {
+            if (_disposed || _disposingThreadId == threadId)
+            {
+                return;
+            }
+
+            pending = _disposeCompletion;
+
+            if (pending is null)
+            {
+                _disposeCompletion = new (TaskCreationOptions.RunContinuationsAsynchronously);
+                _disposingThreadId = threadId;
+            }
+        }
+
+        if (pending is not null)
+        {
+            // Teardown runs without the lock. A teardown handler must never wait for another
+            // thread that is itself waiting here for that handler to return.
+            pending.Task.GetAwaiter ().GetResult ();
+
             return;
         }
 
         try
         {
-            if (_disposed)
-            {
-                return;
-            }
-
             DisposeCore ();
         }
         finally
         {
-            // The legacy singleton supports Init/Dispose/Init. Modern instances stay disposed even when a
-            // notification failed: DisposeCore has already completed teardown before rethrowing that failure.
-            _disposed = this != _instance;
-            Volatile.Write (ref _disposeInProgress, 0);
+            lock (_disposeLock)
+            {
+                // The legacy singleton supports Init/Dispose/Init. Modern instances stay disposed even when a
+                // notification failed: DisposeCore has already completed teardown before rethrowing that failure.
+                _disposed = this != _instance;
+                _disposingThreadId = 0;
+                _disposeCompletion!.SetResult ();
+                _disposeCompletion = null;
+            }
         }
     }
 
