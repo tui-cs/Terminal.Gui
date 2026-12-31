@@ -71,9 +71,10 @@ The session identity in a failure message is the owning `SessionToken.Id`, which
 
 Automatic checks cache App and SuperView associations. Adornment trees resolve the owner's application at the time
 of the check, including directly constructed adornment views. Layout and redraw invalidation check the associations
-they will reach before changing dirty flags. To override `GetApp` with another ownership
-relationship, call `RefreshApplicationAssociation ()` after setting the initial owner in the constructor. To change
-that owner later, verify access before changing it and call `RefreshApplicationAssociation ()` afterwards.
+they will reach before changing dirty flags. To override `GetApp` with another ownership relationship, verify
+access to the initialized destination with `destination.VerifyAccess ()` before assigning the owner. To change an
+existing owner, also call `view.VerifyAccess ()` to verify the current association before the assignment.
+After assigning the owner, call `RefreshApplicationAssociation ()` to update the diagnostic cache.
 
 `View.Dispose ()` is also a guarded mutation: a wrong-thread call throws before notifications or resource cleanup,
 and the view remains available for disposal on the UI thread. To dispose views after a stopped loop has released a

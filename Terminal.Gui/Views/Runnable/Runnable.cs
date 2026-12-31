@@ -171,7 +171,7 @@ public class Runnable : View, IRunnable
         bool deferred = app is ApplicationImpl { ThreadAccessChecksEnabled: true, Initialized: true } && !app.CheckAccess ();
         ApplicationPopover? popovers = app is { Initialized: true } ? app.Popovers : null;
         // A session that has ended already captured its popover before teardown callbacks ran.
-        IPopoverView? popoverToHide = !newIsModal && IsRunning ? popovers?.GetActivePopover () : null;
+        Action? hidePopover = !newIsModal && IsRunning ? popovers?.CaptureHideActivePopover () : null;
         ApplicationImpl.RunLifecycleUiWork (app, UpdateModalUi);
 
         // CWP Phase 3: Post-notification (work already done by Application)
@@ -209,10 +209,7 @@ public class Runnable : View, IRunnable
 
             if (!newIsModal)
             {
-                if (popoverToHide is not null && popoverToHide is not View { IsDisposed: true })
-                {
-                    popovers?.Hide (popoverToHide);
-                }
+                hidePopover?.Invoke ();
 
                 return;
             }

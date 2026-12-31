@@ -220,9 +220,10 @@ public partial class View
     /// <summary>Refreshes cached thread-access association after a custom <see cref="GetApp"/> owner changes.</summary>
     /// <remarks>
     ///     Standard App, SuperView, and adornment ownership changes are tracked automatically. To implement another ownership
-    ///     relationship, call this method after establishing the initial owner in the constructor. For later changes,
-    ///     call <see cref="VerifyAccess(string)"/> before changing the owner, then call this method afterwards.
-    ///     The destination application is also checked before updating the diagnostic cache.
+    ///     relationship, verify access to an initialized destination with
+    ///     <see cref="ApplicationThreadAccessExtensions.VerifyAccess(IApplication,string)"/> before assigning the owner.
+    ///     To change an existing owner, also call <see cref="VerifyAccess(string)"/> before the assignment.
+    ///     Call this method after the assignment to refresh the diagnostic cache.
     /// </remarks>
     /// <exception cref="InvalidOperationException">Enabled diagnostics reject the old or new application's thread.</exception>
     protected void RefreshApplicationAssociation ()

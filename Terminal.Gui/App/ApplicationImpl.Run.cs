@@ -506,8 +506,7 @@ internal partial class ApplicationImpl
             { } => mouse.UngrabMouse,
             _ => null
         };
-        ApplicationPopover? popovers = Popovers;
-        IPopoverView? visiblePopover = popovers?.GetActivePopover ();
+        Action? hidePopover = Popovers?.CaptureHideActivePopover (requestQuit: true);
         ExceptionDispatchInfo? failure = null;
         var stopping = false;
 
@@ -517,19 +516,9 @@ internal partial class ApplicationImpl
         {
             DrainLifecycleUiWork ();
 
-            if (visiblePopover is { Visible: true })
+            if (hidePopover is not null)
             {
-                RunLifecycleUiWork (this,
-                                    () =>
-                                    {
-                                        if (visiblePopover is View { IsDisposed: true }
-                                            || !ReferenceEquals (popovers?.GetActivePopover (), visiblePopover))
-                                        {
-                                            return;
-                                        }
-
-                                        ApplicationPopover.HideWithQuitCommand (visiblePopover);
-                                    });
+                RunLifecycleUiWork (this, hidePopover);
             }
 
             // Raise the cancellable pre-notification outside the lock, where handlers may extract Result.

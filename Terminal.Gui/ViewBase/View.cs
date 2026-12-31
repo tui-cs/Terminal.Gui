@@ -61,7 +61,7 @@ public partial class View : IDisposable, ISupportInitializeNotification
     /// <summary>Performs application-defined tasks associated with freeing, releasing, or resetting unmanaged resource.</summary>
     public void Dispose ()
     {
-        VerifySubtreeAccess ();
+        VerifyMutationAccess ();
 
         // Do not change this code. Put cleanup code in 'Dispose(bool disposing)' method
         Disposing?.Invoke (this, EventArgs.Empty);
@@ -311,7 +311,7 @@ public partial class View : IDisposable, ISupportInitializeNotification
     /// </remarks>
     public virtual void EndInit ()
     {
-        VerifySubtreeAccess ();
+        VerifyMutationAccess (invalidateSuperView: true);
 
         if (IsInitialized)
         {

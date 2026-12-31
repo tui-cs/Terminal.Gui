@@ -587,6 +587,136 @@ public class ThreadAccessTests
         }
     }
 
+    // Codex - GPT-6
+    [Theory]
+    [InlineData ("AddAt")]
+    [InlineData ("Remove")]
+    [InlineData ("RemoveAll")]
+    [InlineData ("RemoveAllOfType")]
+    [InlineData ("Reorder")]
+    public void WorkerHierarchyMutation_RejectsCheckedSiblingBeforeChangingHierarchy (string operation)
+    {
+        using IApplication app = CreateApp ();
+        using View root = new () { Frame = new Rectangle (0, 0, 20, 8) };
+        View target = new () { Frame = new Rectangle (0, 0, 5, 2) };
+        View sibling = new () { App = app, Frame = new Rectangle (2, 0, 5, 2) };
+        using View incoming = new ();
+        root.Add (target, sibling);
+        root.NeedsLayout = target.NeedsLayout = sibling.NeedsLayout = false;
+        root.ClearNeedsDraw ();
+        var events = 0;
+        root.SubViewAdding += (_, _) => events++;
+        root.SubViewAdded += (_, _) => events++;
+        root.SubViewRemoved += (_, _) => events++;
+        target.SuperViewChanging += (_, _) => events++;
+        incoming.SuperViewChanging += (_, _) => events++;
+
+        Action mutation = operation switch
+        {
+            "AddAt" => () => root.AddAt (0, incoming),
+            "Remove" => () => root.Remove (target),
+            "RemoveAll" => () => root.RemoveAll (),
+            "RemoveAllOfType" => () => root.RemoveAll<View> (),
+            "Reorder" => () => root.MoveSubViewToEnd (target),
+            _ => throw new ArgumentOutOfRangeException (nameof (operation))
+        };
+
+        Assert.IsType<InvalidOperationException> (OnWorker (mutation));
+        Assert.Equal ([target, sibling], root.SubViews);
+        Assert.Same (root, target.SuperView);
+        Assert.Same (root, sibling.SuperView);
+        Assert.Null (incoming.SuperView);
+        Assert.Equal (0, events);
+        Assert.False (root.NeedsLayout);
+        Assert.False (root.SubViewNeedsDraw);
+    }
+
+    // Codex - GPT-6
+    [Fact]
+    public void WorkerAddBatch_RejectsLaterCheckedViewBeforeAddingFirstView ()
+    {
+        using IApplication app = CreateApp ();
+        using View root = new ();
+        using View first = new ();
+        using View second = new () { App = app };
+
+        Assert.IsType<InvalidOperationException> (OnWorker (() => root.Add (first, second)));
+
+        Assert.Empty (root.SubViews);
+        Assert.Null (first.SuperView);
+        Assert.Null (second.SuperView);
+    }
+
+    // Codex - GPT-6
+    [Fact]
+    public void WorkerAdvanceFocus_RejectsCheckedAncestorBeforeNavigationEvent ()
+    {
+        using IApplication app = CreateApp ();
+        using IApplication preInit = Application.Create ();
+        using View root = new () { App = app, CanFocus = true };
+        View target = new () { App = preInit, CanFocus = true };
+        View focusable = new () { CanFocus = true };
+        target.Add (focusable);
+        root.Add (target);
+        var notified = false;
+        target.AdvancingFocus += (_, _) => notified = true;
+
+        Assert.IsType<InvalidOperationException> (OnWorker (() => target.AdvanceFocus (NavigationDirection.Forward, TabBehavior.TabStop)));
+
+        Assert.False (notified);
+        Assert.False (focusable.HasFocus);
+    }
+
+    // Codex - GPT-6
+    [Fact]
+    public void WorkerDispose_RejectsCheckedAncestorBeforeDisposingOrDetaching ()
+    {
+        using IApplication app = CreateApp ();
+        using IApplication preInit = Application.Create ();
+        using View root = new () { App = app };
+        View target = new () { App = preInit };
+        View subView = new ();
+        root.Add (target);
+        target.Add (subView);
+        root.NeedsLayout = target.NeedsLayout = false;
+        var notifying = 0;
+        target.Disposing += (_, _) => notifying++;
+
+        Assert.IsType<InvalidOperationException> (OnWorker (target.Dispose));
+
+        Assert.Equal (0, notifying);
+        Assert.False (target.IsDisposed);
+        Assert.Same (target, subView.SuperView);
+        Assert.False (subView.IsDisposed);
+
+        root.Remove (target);
+        target.Dispose ();
+        Assert.Equal (1, notifying);
+        Assert.True (subView.IsDisposed);
+    }
+
+    // Codex - GPT-6
+    [Fact]
+    public void WorkerEndInit_RejectsCheckedAncestorBeforeChangingInitializedState ()
+    {
+        using IApplication app = CreateApp ();
+        using IApplication preInit = Application.Create ();
+        using View root = new () { App = app };
+        View target = new () { App = preInit };
+        root.Add (target);
+        target.BeginInit ();
+        var initialized = 0;
+        target.Initialized += (_, _) => initialized++;
+
+        Assert.IsType<InvalidOperationException> (OnWorker (target.EndInit));
+
+        Assert.False (target.IsInitialized);
+        Assert.Equal (0, initialized);
+        target.EndInit ();
+        Assert.True (target.IsInitialized);
+        Assert.Equal (1, initialized);
+    }
+
     [Fact]
     public void ApplicationAssociation_CannotBeClearedOrReplacedFromWorker ()
     {
@@ -1232,6 +1362,121 @@ public class ThreadAccessTests
         }
     }
 
+    // Codex - GPT-6
+    [Fact]
+    public void WorkerEnd_DoesNotHideASecondPresentationOfTheSamePopover ()
+    {
+        using IApplication app = CreateApp ();
+        using Runnable runnable = new ();
+        using PopoverMenu popover = new ();
+        SessionToken owner = app.Begin (runnable)!;
+        ApplicationPopover popovers = app.Popovers!;
+        popovers.Register (popover);
+        popovers.Show (popover);
+
+        try
+        {
+            Assert.Null (OnWorker (() => app.End (owner)));
+            popovers.Hide (popover);
+            popovers.Show (popover);
+            ((ApplicationImpl)app).DrainDispatches ();
+
+            Assert.Same (popover, popovers.GetActivePopover ());
+            Assert.True (popover.Visible);
+        }
+        finally
+        {
+            popovers.DeRegister (popover);
+        }
+    }
+
+    // Codex - GPT-6
+    [Fact]
+    public void End_DoesNotHideTheSamePopoverReopenedDuringQuit ()
+    {
+        using IApplication app = CreateApp ();
+        using Runnable runnable = new ();
+        using PopoverMenu popover = new ();
+        SessionToken owner = app.Begin (runnable)!;
+        ApplicationPopover popovers = app.Popovers!;
+        popovers.Register (popover);
+        popovers.Show (popover);
+        popover.VisibleChanged += OnVisibleChanged;
+
+        try
+        {
+            app.End (owner);
+
+            Assert.Same (popover, popovers.GetActivePopover ());
+            Assert.True (popover.Visible);
+        }
+        finally
+        {
+            popover.VisibleChanged -= OnVisibleChanged;
+            popovers.DeRegister (popover);
+        }
+
+        return;
+
+        void OnVisibleChanged (object? sender, EventArgs args)
+        {
+            if (!popover.Visible)
+            {
+                popover.VisibleChanged -= OnVisibleChanged;
+                popovers.Show (popover);
+            }
+        }
+    }
+
+    // Codex - GPT-6
+    [Fact]
+    public void End_HidesAndClearsActiveNonViewPopover ()
+    {
+        using IApplication app = CreateApp ();
+        using Runnable runnable = new ();
+        SessionToken owner = app.Begin (runnable)!;
+        Mock<IPopoverView> popover = new ();
+        popover.SetupAllProperties ();
+        ApplicationPopover popovers = app.Popovers!;
+        popovers.Register (popover.Object);
+        popovers.Show (popover.Object);
+
+        app.End (owner);
+
+        Assert.False (popover.Object.Visible);
+        Assert.Null (popovers.GetActivePopover ());
+    }
+
+    // Codex - GPT-6
+    [Fact]
+    public void End_RespectsAPopoverQuitVeto ()
+    {
+        using IApplication app = CreateApp ();
+        using Runnable runnable = new ();
+        using QuitVetoPopover popover = new ();
+        SessionToken owner = app.Begin (runnable)!;
+        ApplicationPopover popovers = app.Popovers!;
+        popovers.Register (popover);
+        popovers.Show (popover);
+
+        try
+        {
+            app.End (owner);
+
+            Assert.Same (popover, popovers.GetActivePopover ());
+            Assert.True (popover.Visible);
+        }
+        finally
+        {
+            popovers.DeRegister (popover);
+        }
+    }
+
+    private sealed class QuitVetoPopover : PopoverImpl
+    {
+        public QuitVetoPopover () => AddCommand (Command.Quit, () => false);
+    }
+
     [Fact]
     public void ResetAndReinit_DoNotReplayOldLifecycleCleanup ()
     {
@@ -1342,22 +1587,40 @@ public class ThreadAccessTests
         Assert.Null (OnWorker (() => view.Title = "custom detached"));
     }
 
+    // Codex - GPT-6
+    [Fact]
+    public void CustomApplicationOwner_VerifiesDestinationBeforeAssignment ()
+    {
+        using IApplication app = CreateApp ();
+        using IApplication preInit = Application.Create ();
+        using AssociatedView view = new (null);
+        Assert.Null (OnWorker (() => view.ChangeOwner (preInit)));
+
+        Assert.IsType<InvalidOperationException> (OnWorker (() => view.ChangeOwner (app)));
+
+        Assert.Same (preInit, view.App);
+        Assert.Null (OnWorker (() => view.Text = "still associated with pre-init owner"));
+        view.ChangeOwner (app);
+        Assert.IsType<InvalidOperationException> (OnWorker (() => view.Text = "denied"));
+    }
+
     private sealed class AssociatedView : View
     {
         private IApplication? _owner;
 
-        public AssociatedView (IApplication? owner)
-        {
-            _owner = owner;
-            RefreshApplicationAssociation ();
-        }
+        public AssociatedView (IApplication? owner) => ChangeOwner (owner);
 
         protected override IApplication? GetApp () => _owner;
 
         public void ChangeOwner (IApplication? owner)
         {
             VerifyAccess ();
-            owner?.VerifyAccess ();
+
+            if (owner is { Initialized: true })
+            {
+                owner.VerifyAccess ();
+            }
+
             _owner = owner;
             RefreshApplicationAssociation ();
         }

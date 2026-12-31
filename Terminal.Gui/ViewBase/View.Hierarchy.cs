@@ -203,7 +203,6 @@ public partial class View // SuperView/SubView hierarchy management (SuperView, 
     public View? AddAt (int index, View? view)
     {
         VerifyAccessIfEnabled ();
-        view?.VerifyAssociationAccess (App, nameof (AddAt));
 
         if (view is null)
         {
@@ -212,6 +211,9 @@ public partial class View // SuperView/SubView hierarchy management (SuperView, 
 
         ArgumentOutOfRangeException.ThrowIfNegative (index);
         ArgumentOutOfRangeException.ThrowIfGreaterThan (index, InternalSubViews.Count);
+
+        VerifyMutationAccess ();
+        view.VerifyAssociationAccess (App, nameof (AddAt));
 
         //Debug.Assert (view.SuperView is null, $"{view} already has a SuperView: {view.SuperView}.");
         if (view.SuperView is { })
@@ -336,6 +338,12 @@ public partial class View // SuperView/SubView hierarchy management (SuperView, 
             return;
         }
 
+        // Validate the whole batch before the first Add can notify or attach a SubView.
+        foreach (View view in views)
+        {
+            view?.VerifyAssociationAccess (App, nameof (Add));
+        }
+
         foreach (View view in views)
         {
             Add (view);
@@ -440,6 +448,8 @@ public partial class View // SuperView/SubView hierarchy management (SuperView, 
         {
             return view;
         }
+
+        VerifyMutationAccess ();
 
         if (view.SuperView is null)
         {
@@ -797,8 +807,8 @@ public partial class View // SuperView/SubView hierarchy management (SuperView, 
     /// <param name="action"></param>
     private void PerformActionForSubView (View subview, Action<View> action)
     {
-        VerifyAccessIfEnabled ();
-        subview.VerifyAccessIfEnabled ();
+        VerifyMutationAccess ();
+        subview.VerifyMutationAccess ();
 
         if (InternalSubViews.Contains (subview))
         {
