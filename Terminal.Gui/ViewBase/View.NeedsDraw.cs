@@ -38,6 +38,8 @@ public partial class View
     /// </remarks>
     public void SetNeedsDraw ()
     {
+        VerifyAccessIfEnabled ();
+
         Rectangle viewport = Viewport;
 
         if (!Visible || (NeedsDrawRect != Rectangle.Empty && viewport.IsEmpty))
@@ -75,6 +77,18 @@ public partial class View
     /// <param name="viewPortRelativeRegion">The viewport-local region that needs to be redrawn.</param>
     public void SetNeedsDraw (Rectangle viewPortRelativeRegion)
     {
+        VerifyAccessIfEnabled ();
+
+        Rectangle contentRegion = viewPortRelativeRegion;
+
+        if (Visible)
+        {
+            contentRegion.Offset (Viewport.Location);
+            VerifySubtreeDrawAccess (contentRegion, nameof (SetNeedsDraw));
+            SuperView?.VerifyDrawAncestorAccess (nameof (SetNeedsDraw));
+            (this as AdornmentView)?.Adornment?.Parent?.VerifyDrawAncestorAccess (nameof (SetNeedsDraw));
+        }
+
         // Invalidate the cached drawn region used for TransparentMouse hit-testing.
         // It will be repopulated on the next Draw() pass.
         CachedDrawnRegion = null;
@@ -123,11 +137,11 @@ public partial class View
             Padding.View?.SetNeedsDraw ();
         }
 
-        SuperView?.SetSubViewNeedsDrawDownHierarchy ();
+        SuperView?.MarkSubViewNeedsDraw ();
 
         if (this is AdornmentView adornment)
         {
-            adornment.Adornment?.Parent?.SetSubViewNeedsDrawDownHierarchy ();
+            adornment.Adornment?.Parent?.MarkSubViewNeedsDraw ();
         }
 
         // Cascade the dirty region into intersecting SubViews. Coordinate conversion chain
@@ -145,10 +159,6 @@ public partial class View
         //   5. Clip to the subview's visible viewport bounds; anything outside is in adornment
         //      territory. If nothing is left, fall back to a full subview invalidation so the
         //      subview at least redraws itself safely (and flags its adornments).
-        Point thisScroll = Viewport.Location;
-        Rectangle contentRegion = viewPortRelativeRegion;
-        contentRegion.Offset (thisScroll.X, thisScroll.Y);
-
         foreach (View subview in InternalSubViews.Snapshot ())
         {
             if (!subview.Frame.IntersectsWith (contentRegion))
@@ -156,14 +166,7 @@ public partial class View
                 continue;
             }
 
-            Rectangle subviewFrameRegion = Rectangle.Intersect (subview.Frame, contentRegion);
-            subviewFrameRegion.Offset (-subview.Frame.X, -subview.Frame.Y);
-
-            Point subviewAdornmentOffset = subview.GetViewportOffsetFromFrame ();
-            subviewFrameRegion.Offset (-subviewAdornmentOffset.X, -subviewAdornmentOffset.Y);
-
-            Rectangle subviewViewportBounds = new (Point.Empty, subview.Viewport.Size);
-            Rectangle subviewViewportRegion = Rectangle.Intersect (subviewViewportBounds, subviewFrameRegion);
+            Rectangle subviewViewportRegion = subview.GetSubviewViewportRegion (contentRegion);
 
             if (subviewViewportRegion.IsEmpty)
             {
@@ -177,6 +180,68 @@ public partial class View
             }
 
             subview.SetNeedsDraw (subviewViewportRegion);
+        }
+    }
+
+    private Rectangle GetSubviewViewportRegion (Rectangle superViewContentRegion)
+    {
+        Rectangle region = Rectangle.Intersect (Frame, superViewContentRegion);
+        Point offset = GetViewportOffsetFromFrame ();
+        region.Offset (-Frame.X - offset.X, -Frame.Y - offset.Y);
+
+        return Rectangle.Intersect (new Rectangle (Point.Empty, Viewport.Size), region);
+    }
+
+    private void VerifySubtreeDrawAccess (Rectangle contentRegion, string operation)
+    {
+        if (!HasIndependentSubViewApplications)
+        {
+            return;
+        }
+
+        VerifyFullViewport (Border.Thickness != Thickness.Empty ? Border.View : null);
+        VerifyFullViewport (Padding.Thickness != Thickness.Empty ? Padding.View : null);
+
+        foreach (View subView in InternalSubViews.Snapshot ())
+        {
+            if (subView.ExplicitApplicationCount == 0 || !subView.Frame.IntersectsWith (contentRegion))
+            {
+                continue;
+            }
+
+            Rectangle viewportRegion = subView.GetSubviewViewportRegion (contentRegion);
+            if (viewportRegion.IsEmpty)
+            {
+                VerifyFullViewport (subView);
+
+                continue;
+            }
+
+            subView.VerifyAccessIfEnabled (operation);
+
+            if (subView.Visible)
+            {
+                viewportRegion.Offset (subView.Viewport.Location);
+                subView.VerifySubtreeDrawAccess (viewportRegion, operation);
+            }
+        }
+
+        return;
+
+        void VerifyFullViewport (View? view)
+        {
+            if (view is null || view.ExplicitApplicationCount == 0)
+            {
+                return;
+            }
+
+            view.VerifyAccessIfEnabled (operation);
+            Rectangle viewport = view.Viewport;
+
+            if (view.Visible && (view.NeedsDrawRect == Rectangle.Empty || !viewport.IsEmpty))
+            {
+                view.VerifySubtreeDrawAccess (viewport, operation);
+            }
         }
     }
 
@@ -229,6 +294,28 @@ public partial class View
     /// </remarks>
     internal void SetSubViewNeedsDrawDownHierarchy ()
     {
+        VerifyDrawAncestorAccess (nameof (SetSubViewNeedsDrawDownHierarchy));
+        MarkSubViewNeedsDraw ();
+    }
+
+    private void VerifyDrawAncestorAccess (string operation)
+    {
+        if (!Visible)
+        {
+            return;
+        }
+
+        VerifyAccessIfEnabled (operation);
+        (this as AdornmentView)?.Adornment?.Parent?.VerifyDrawAncestorAccess (operation);
+
+        if (SuperView is { SubViewNeedsDraw: false } superView)
+        {
+            superView.VerifyDrawAncestorAccess (operation);
+        }
+    }
+
+    private void MarkSubViewNeedsDraw ()
+    {
         if (!Visible)
         {
             return;
@@ -238,12 +325,12 @@ public partial class View
 
         if (this is AdornmentView adornment)
         {
-            adornment.Adornment?.Parent?.SetSubViewNeedsDrawDownHierarchy ();
+            adornment.Adornment?.Parent?.MarkSubViewNeedsDraw ();
         }
 
         if (SuperView is { SubViewNeedsDraw: false })
         {
-            SuperView.SetSubViewNeedsDrawDownHierarchy ();
+            SuperView.MarkSubViewNeedsDraw ();
         }
     }
 }

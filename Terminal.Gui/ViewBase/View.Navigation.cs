@@ -28,6 +28,8 @@ public partial class View // Focus and cross-view navigation management (TabStop
     /// </returns>
     public bool AdvanceFocus (NavigationDirection direction, TabBehavior? behavior)
     {
+        VerifyMutationAccess (invalidateSuperView: true);
+
         //Logging.Trace ($"{Id} - {direction} {behavior}");
         if (!CanBeVisible (this)) // TODO: is this check needed?
         {
@@ -277,9 +279,16 @@ public partial class View // Focus and cross-view navigation management (TabStop
         get => _canFocus;
         set
         {
+            VerifyAccessIfEnabled ();
+
             if (_canFocus == value)
             {
                 return;
+            }
+
+            if (HasFocus || (value && Visible && SuperView is { Focused: null }))
+            {
+                VerifyMutationAccess (invalidateSuperView: true);
             }
 
             _canFocus = value;
@@ -321,6 +330,8 @@ public partial class View // Focus and cross-view navigation management (TabStop
     /// <returns><see langword="true"/> if a subview other than this was focused.</returns>
     public bool FocusDeepest (NavigationDirection direction, TabBehavior? behavior)
     {
+        VerifySubtreeAccess ();
+
         View? deepest = FindDeepestFocusableView (direction, behavior);
 
         if (deepest is { })
@@ -453,7 +464,11 @@ public partial class View // Focus and cross-view navigation management (TabStop
     /// <summary>
     ///     Clears any focus state (e.g. the previously focused subview) from this view.
     /// </summary>
-    public void ClearFocus () => PreviouslyFocused = null;
+    public void ClearFocus ()
+    {
+        VerifyAccessIfEnabled ();
+        PreviouslyFocused = null;
+    }
 
     private View? FindDeepestFocusableView (NavigationDirection direction, TabBehavior? behavior)
     {
@@ -509,6 +524,8 @@ public partial class View // Focus and cross-view navigation management (TabStop
     {
         set
         {
+            VerifyAccessIfEnabled ();
+
             if (HasFocus == value)
             {
                 return;
@@ -554,6 +571,8 @@ public partial class View // Focus and cross-view navigation management (TabStop
     /// <returns><see langword="true"/> if the focus changed; <see langword="true"/> false otherwise.</returns>
     public bool SetFocus ()
     {
+        VerifyAccessIfEnabled ();
+
         (bool focusSet, bool _) = SetHasFocusTrue (App?.Navigation?.GetFocused ());
 
         return focusSet;
@@ -582,6 +601,8 @@ public partial class View // Focus and cross-view navigation management (TabStop
     /// <exception cref="InvalidOperationException"></exception>
     private (bool focusSet, bool cancelled) SetHasFocusTrue (View? currentFocusedView, bool traversingUp = false)
     {
+        VerifyMutationAccess (invalidateSuperView: true);
+
         Debug.Assert (SuperView is null || IsInHierarchy (SuperView, this));
 
         //Logging.Trace ($"{Id} - {currentFocusedView?.Id} -> {Id}");
@@ -610,6 +631,10 @@ public partial class View // Focus and cross-view navigation management (TabStop
         {
             return (false, false);
         }
+
+        superViewOrParent?.VerifyAccessIfEnabled (nameof (SetHasFocusTrue));
+        superViewOrParent?.Focused?.VerifySubtreeAccess (nameof (SetHasFocusTrue));
+        currentFocusedView?.VerifyAccessIfEnabled (nameof (SetHasFocusTrue));
 
         bool previousValue = HasFocus;
 
@@ -774,6 +799,8 @@ public partial class View // Focus and cross-view navigation management (TabStop
     /// <exception cref="InvalidOperationException"></exception>
     private void SetHasFocusFalse (View? newFocusedView, bool traversingDown = false)
     {
+        VerifyMutationAccess (invalidateSuperView: true);
+
         // Pre-conditions
         if (!_hasFocus)
         {
@@ -787,6 +814,8 @@ public partial class View // Focus and cross-view navigation management (TabStop
 
         var thisAsAdornment = this as AdornmentView;
         View? superViewOrParent = thisAsAdornment?.Adornment?.Parent ?? SuperView;
+
+        superViewOrParent?.VerifyAccessIfEnabled (nameof (SetHasFocusFalse));
 
         // If newFocusedVew is null, we need to find the view that should get focus, and SetFocus on it.
         if (!traversingDown && newFocusedView is null)
@@ -1065,6 +1094,8 @@ public partial class View // Focus and cross-view navigation management (TabStop
         get;
         set
         {
+            VerifyAccessIfEnabled ();
+
             if (field is { } && field == value)
             {
                 return;

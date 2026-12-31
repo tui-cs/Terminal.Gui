@@ -317,6 +317,8 @@ public partial class View // Keyboard APIs
         get => TitleTextFormatter.HotKeySpecifier;
         set
         {
+            VerifyMutationAccess ();
+
             Rune previousSpecifier = TitleTextFormatter.HotKeySpecifier;
 
             if (previousSpecifier == value)

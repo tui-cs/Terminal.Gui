@@ -15,7 +15,13 @@ public sealed class ApplicationPopover : IDisposable
 
     private readonly List<IPopoverView> _popovers = [];
 
-    private IPopoverView? _activePopover;
+    // Each Show publishes a new identity, even when it reuses the same view.
+    private PopoverPresentation? _activePopover;
+
+    private sealed class PopoverPresentation (IPopoverView view)
+    {
+        public IPopoverView View { get; } = view;
+    }
 
     /// <inheritdoc/>
     public void Dispose ()
@@ -31,7 +37,7 @@ public sealed class ApplicationPopover : IDisposable
         }
 
         _popovers.Clear ();
-        _activePopover = null;
+        Volatile.Write (ref _activePopover, null);
     }
 
     /// <summary>
@@ -84,9 +90,9 @@ public sealed class ApplicationPopover : IDisposable
 
         // A VisibleChanged handler may have re-registered via MakeVisible and restored
         // _activePopover. The caller asked to deregister.
-        if (GetActivePopover () == popover)
+        if (Volatile.Read (ref _activePopover) is { } presentation && presentation.View == popover)
         {
-            _activePopover = null;
+            Interlocked.CompareExchange (ref _activePopover, null, presentation);
         }
 
         _popovers.Remove (popover);
@@ -103,7 +109,7 @@ public sealed class ApplicationPopover : IDisposable
     ///     Note, the active pop over does not necessarily to be registered with the application.
     /// </remarks>
     /// <returns></returns>
-    public IPopoverView? GetActivePopover () => _activePopover;
+    public IPopoverView? GetActivePopover () => Volatile.Read (ref _activePopover)?.View;
 
     /// <summary>
     ///     Causes the specified popover to be hidden.
@@ -113,21 +119,51 @@ public sealed class ApplicationPopover : IDisposable
     /// <param name="popover">If <see langword="null"/>, the active popover will be hidden.</param>
     public void Hide (IPopoverView? popover = null)
     {
-        popover ??= GetActivePopover ();
+        if (Volatile.Read (ref _activePopover) is { } presentation && (popover is null || presentation.View == popover))
+        {
+            HidePresentation (presentation);
+        }
+    }
 
-        if (_activePopover != popover)
+    private void HidePresentation (PopoverPresentation presentation)
+    {
+        if (!ReferenceEquals (Interlocked.CompareExchange (ref _activePopover, null, presentation), presentation))
         {
             return;
         }
 
-        // If there's an existing popover, hide it.
-        _activePopover = null;
-        popover?.Visible = false;
+        presentation.View.Visible = false;
 
-        // Need View cast for TopRunnableView access
-        if (popover is View popoverView)
+        if (presentation.View is View popoverView)
         {
             popoverView.App?.TopRunnableView?.SetNeedsDraw ();
+        }
+    }
+
+    // Deferred teardown owns the captured presentation, including across callbacks that can reopen the view.
+    internal Action<bool>? CaptureHideActivePopover ()
+    {
+        if (Volatile.Read (ref _activePopover) is not { } presentation)
+        {
+            return null;
+        }
+
+        return HideCapturedPresentation;
+
+        void HideCapturedPresentation (bool requestQuit)
+        {
+            if (!ReferenceEquals (Volatile.Read (ref _activePopover), presentation)
+                || presentation.View is View { IsDisposed: true })
+            {
+                return;
+            }
+
+            if (requestQuit && presentation.View is View { Visible: true } view && !QuitAllowsHide (view) && view.Visible)
+            {
+                return;
+            }
+
+            HidePresentation (presentation);
         }
     }
 
@@ -211,10 +247,10 @@ public sealed class ApplicationPopover : IDisposable
         }
 
         // If there's an existing popover, hide it.
-        if (_activePopover is { })
+        if (Volatile.Read (ref _activePopover) is { } previous)
         {
-            _activePopover.Visible = false;
-            _activePopover = null;
+            previous.View.Visible = false;
+            Interlocked.CompareExchange (ref _activePopover, null, previous);
         }
 
         if (popover is null)
@@ -244,7 +280,7 @@ public sealed class ApplicationPopover : IDisposable
             }
         }
 
-        _activePopover = popover;
+        Volatile.Write (ref _activePopover, new PopoverPresentation (popover));
         popover.Enabled = true;
         popover.Visible = true;
     }
@@ -301,13 +337,14 @@ public sealed class ApplicationPopover : IDisposable
             return;
         }
 
-        if (visiblePopoverView.Visible
-            && (!visiblePopoverView.GetSupportedCommands ().Contains (Command.Quit)
-                || (visiblePopoverView.InvokeCommand (Command.Quit) is true && visiblePopoverView.Visible)))
+        if (visiblePopoverView.Visible && QuitAllowsHide (visiblePopoverView) && visiblePopoverView.Visible)
         {
             visiblePopoverView.Visible = false;
         }
     }
+
+    private static bool QuitAllowsHide (View view) =>
+        !view.GetSupportedCommands ().Contains (Command.Quit) || view.InvokeCommand (Command.Quit) is true;
 
     /// <summary>
     ///     INTERNAL: Dispatches <paramref name="key"/> to inactive popovers. Inactive popovers only get hotkeys.

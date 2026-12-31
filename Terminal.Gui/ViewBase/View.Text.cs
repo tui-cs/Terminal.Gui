@@ -21,6 +21,7 @@ public partial class View // Text Property APIs
             {
                 return;
             }
+            VerifyMutationAccess ();
             TextFormatter.PreserveTrailingSpaces = value;
             TextFormatter.NeedsFormat = true;
             SetNeedsLayout ();
@@ -64,10 +65,14 @@ public partial class View // Text Property APIs
         get => _text;
         set
         {
+            VerifyAccessIfEnabled ();
+
             if (_text == value)
             {
                 return;
             }
+
+            VerifyMutationAccess ();
 
             if (OnTextChanging (value))
             {
@@ -105,6 +110,7 @@ public partial class View // Text Property APIs
     /// <param name="value">The new text value to store.</param>
     protected void SetTextDirect (string value)
     {
+        VerifyMutationAccess ();
         _text = value;
         ResolveAutomaticTextDirection ();
         UpdateTextFormatterText ();
@@ -261,6 +267,7 @@ public partial class View // Text Property APIs
         get => TextFormatter.Alignment;
         set
         {
+            VerifyMutationAccess ();
             TextFormatter.Alignment = value;
             UpdateTextFormatterText ();
             SetNeedsLayout ();
@@ -297,6 +304,7 @@ public partial class View // Text Property APIs
         get => TextFormatter.Direction;
         set
         {
+            VerifyMutationAccess ();
             _automaticTextDirection = null;
             TextFormatter.UseAutomaticDirection = false;
             UpdateTextDirection (value);
@@ -389,6 +397,7 @@ public partial class View // Text Property APIs
         get => TextFormatter.VerticalAlignment;
         set
         {
+            VerifyMutationAccess ();
             TextFormatter.VerticalAlignment = value;
             SetNeedsDraw ();
         }

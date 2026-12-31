@@ -1,4 +1,4 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 
 namespace Terminal.Gui.ViewBase;
 
@@ -109,6 +109,8 @@ public partial class View // SuperView/SubView hierarchy management (SuperView, 
     /// <returns><see langword="true"/> if the SuperView was changed; otherwise, <see langword="false"/>.</returns>
     private bool SetSuperView (View? value)
     {
+        VerifyAssociationAccess (value?.App, nameof (SuperView));
+
         if (_superView == value)
         {
             return true;
@@ -119,7 +121,13 @@ public partial class View // SuperView/SubView hierarchy management (SuperView, 
                                                  value,
                                                  OnSuperViewChanging,
                                                  SuperViewChanging,
-                                                 newValue => _superView = newValue,
+                                                 newValue =>
+                                                 {
+                                                     _superView?.AdjustExplicitApplicationCount (-ExplicitApplicationCount);
+                                                     _superView = newValue;
+                                                     _superView?.AdjustExplicitApplicationCount (ExplicitApplicationCount);
+                                                     RefreshThreadAccessApplication ();
+                                                 },
                                                  OnSuperViewChanged,
                                                  SuperViewChanged,
                                                  out View? _);
@@ -194,6 +202,8 @@ public partial class View // SuperView/SubView hierarchy management (SuperView, 
     /// <seealso cref="SuperViewChanged"/>
     public View? AddAt (int index, View? view)
     {
+        VerifyAccessIfEnabled ();
+
         if (view is null)
         {
             return null;
@@ -201,6 +211,9 @@ public partial class View // SuperView/SubView hierarchy management (SuperView, 
 
         ArgumentOutOfRangeException.ThrowIfNegative (index);
         ArgumentOutOfRangeException.ThrowIfGreaterThan (index, InternalSubViews.Count);
+
+        VerifyMutationAccess ();
+        view.VerifyAssociationAccess (App, nameof (AddAt));
 
         //Debug.Assert (view.SuperView is null, $"{view} already has a SuperView: {view.SuperView}.");
         if (view.SuperView is { })
@@ -325,6 +338,12 @@ public partial class View // SuperView/SubView hierarchy management (SuperView, 
             return;
         }
 
+        // Validate the whole batch before the first Add can notify or attach a SubView.
+        foreach (View view in views)
+        {
+            view?.VerifyAssociationAccess (App, nameof (Add));
+        }
+
         foreach (View view in views)
         {
             Add (view);
@@ -417,6 +436,9 @@ public partial class View // SuperView/SubView hierarchy management (SuperView, 
     /// <seealso cref="SuperViewChanged"/>
     public View? Remove (View? view)
     {
+        VerifyAccessIfEnabled ();
+        view?.VerifyAssociationAccess (App, nameof (Remove));
+
         if (view is null)
         {
             return null;
@@ -426,6 +448,8 @@ public partial class View // SuperView/SubView hierarchy management (SuperView, 
         {
             return view;
         }
+
+        VerifyMutationAccess ();
 
         if (view.SuperView is null)
         {
@@ -441,9 +465,9 @@ public partial class View // SuperView/SubView hierarchy management (SuperView, 
             Logging.Warning ($"{view.ToIdentifyingString ()} cannot be Removed. It has not been added to {this.ToIdentifyingString ()}.");
         }
 
-        if (App is { } && App.Mouse.IsGrabbed (view))
+        if (App is { Initialized: true } app && app.Mouse.IsGrabbed (view))
         {
-            App.Mouse.UngrabMouse ();
+            app.Mouse.UngrabMouse ();
         }
 
         Rectangle touched = view.Frame;
@@ -546,6 +570,8 @@ public partial class View // SuperView/SubView hierarchy management (SuperView, 
     /// <seealso cref="SuperViewChanged"/>
     public virtual IReadOnlyCollection<View> RemoveAll ()
     {
+        VerifyAccessIfEnabled ();
+
         List<View> removedList = new ();
 
         while (InternalSubViews.Count > 0)
@@ -577,6 +603,8 @@ public partial class View // SuperView/SubView hierarchy management (SuperView, 
     /// </returns>
     public IReadOnlyCollection<TView> RemoveAll<TView> () where TView : View
     {
+        VerifyAccessIfEnabled ();
+
         List<TView> removedList = new ();
 
         foreach (TView view in InternalSubViews.OfType<TView> ().ToList ())
@@ -779,6 +807,9 @@ public partial class View // SuperView/SubView hierarchy management (SuperView, 
     /// <param name="action"></param>
     private void PerformActionForSubView (View subview, Action<View> action)
     {
+        VerifyMutationAccess ();
+        subview.VerifyMutationAccess ();
+
         if (InternalSubViews.Contains (subview))
         {
             action (subview);

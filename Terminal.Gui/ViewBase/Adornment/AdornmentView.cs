@@ -47,7 +47,21 @@ public class AdornmentView : View, IAdornmentView, IDesignable
     public virtual void OnParentFrameChanged (Rectangle newParentFrame) => throw new NotImplementedException ();
 
     /// <inheritdoc cref="IAdornmentView.Adornment"/>
-    public IAdornment? Adornment { get; set; }
+    public IAdornment? Adornment
+    {
+        get;
+        set
+        {
+            VerifyAssociationAccess (value?.Parent?.App, nameof (Adornment));
+            RegisteredAdornment?.Parent?.AdjustExplicitApplicationCount (-ExplicitApplicationCount);
+            field = value;
+            RegisteredAdornment?.Parent?.AdjustExplicitApplicationCount (ExplicitApplicationCount);
+            RefreshThreadAccessApplication ();
+        }
+    }
+
+    internal AdornmentImpl? RegisteredAdornment =>
+        Adornment is AdornmentImpl adornment && ReferenceEquals (adornment.View, this) ? adornment : null;
 
     #region View Overrides
 

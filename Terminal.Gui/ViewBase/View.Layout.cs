@@ -61,6 +61,8 @@ public partial class View // Layout APIs
         }
         set
         {
+            VerifyAccessIfEnabled ();
+
             // This will set _frame, call SetsNeedsLayout, and raise OnViewportChanged/ViewportChanged
             if (!SetFrame (value with { Width = Math.Max (value.Width, 0), Height = Math.Max (value.Height, 0) }))
             {
@@ -93,10 +95,14 @@ public partial class View // Layout APIs
     /// <returns><see langword="true"/> if the frame was changed.</returns>
     private bool SetFrame (in Rectangle frame)
     {
+        VerifyAccessIfEnabled ();
+
         if (_frame == frame)
         {
             return false;
         }
+
+        VerifyMutationAccess (invalidateSuperView: true, operation: nameof (Frame));
 
         Rectangle? oldFrame = _frame;
         var oldViewport = Rectangle.Empty;
@@ -280,10 +286,14 @@ public partial class View // Layout APIs
         get => _x;
         set
         {
+            VerifyAccessIfEnabled ();
+
             if (Equals (_x, value))
             {
                 return;
             }
+
+            VerifyMutationAccess (invalidateSuperView: true);
 
             _x = value ?? throw new ArgumentNullException (nameof (value), @$"{nameof (X)} cannot be null");
 
@@ -331,10 +341,14 @@ public partial class View // Layout APIs
         get => _y;
         set
         {
+            VerifyAccessIfEnabled ();
+
             if (Equals (_y, value))
             {
                 return;
             }
+
+            VerifyMutationAccess (invalidateSuperView: true);
 
             _y = value ?? throw new ArgumentNullException (nameof (value), @$"{nameof (Y)} cannot be null");
             PosDimSet ();
@@ -395,6 +409,8 @@ public partial class View // Layout APIs
         get => _height;
         set
         {
+            VerifyMutationAccess (invalidateSuperView: true);
+
             CWPPropertyHelper.ChangeProperty (this,
                                               ref _height,
                                               value,
@@ -496,6 +512,8 @@ public partial class View // Layout APIs
         get => _width;
         set
         {
+            VerifyMutationAccess (invalidateSuperView: true);
+
             CWPPropertyHelper.ChangeProperty (this,
                                               ref _width,
                                               value,
@@ -602,6 +620,8 @@ public partial class View // Layout APIs
     /// <returns><see langword="false"/>If the view could not be laid out (typically because a dependency was not ready). </returns>
     public bool Layout (Size contentSize)
     {
+        VerifyMutationAccess (invalidateSuperView: true);
+
         bool needsDrawAfterLayout = _needsDrawAfterLayout;
         _needsDrawAfterLayout = false;
         Rectangle originalFrame = Frame;
@@ -682,6 +702,8 @@ public partial class View // Layout APIs
     /// <returns><see langword="true"/> if successful. <see langword="false"/> means a dependent View still needs layout.</returns>
     public bool SetRelativeLayout (Size superviewContentSize)
     {
+        VerifyMutationAccess (invalidateSuperView: true);
+
         Debug.Assert (_x is { });
         Debug.Assert (_y is { });
 
@@ -1015,6 +1037,10 @@ public partial class View // Layout APIs
     /// </remarks>
     public void SetNeedsLayout ()
     {
+        VerifySubtreeLayoutAccess (nameof (SetNeedsLayout));
+        SuperView?.VerifyLayoutAncestorAccess (nameof (SetNeedsLayout));
+        (this as AdornmentView)?.Adornment?.Parent?.VerifyLayoutAncestorAccess (nameof (SetNeedsLayout));
+
         if (!_suppressNeedsDrawAfterLayout)
         {
             _needsDrawAfterLayout = true;
@@ -1032,6 +1058,38 @@ public partial class View // Layout APIs
         if (this is AdornmentView adornment && adornment.Adornment?.Parent is { NeedsLayout: false } adornmentParent)
         {
             adornmentParent.MarkAncestorsNeedLayout ();
+        }
+    }
+
+    private void VerifySubtreeLayoutAccess (string operation)
+    {
+        VerifyAccessIfEnabled (operation);
+
+        if (!HasIndependentSubViewApplications)
+        {
+            return;
+        }
+
+        foreach (View subView in InternalSubViews.Snapshot ())
+        {
+            if (!subView.NeedsLayout && subView.ExplicitApplicationCount > 0)
+            {
+                subView.VerifySubtreeLayoutAccess (operation);
+            }
+        }
+
+        VerifyAdornment (Margin.View);
+        VerifyAdornment (Border.View);
+        VerifyAdornment (Padding.View);
+
+        return;
+
+        void VerifyAdornment (AdornmentView? adornment)
+        {
+            if (adornment is { SubViews.Count: > 0, ExplicitApplicationCount: > 0 })
+            {
+                adornment.VerifySubtreeLayoutAccess (operation);
+            }
         }
     }
 
@@ -1086,6 +1144,18 @@ public partial class View // Layout APIs
         {
             Padding.View.MarkSubtreeNeedsLayout ();
         }
+    }
+
+    private void VerifyLayoutAncestorAccess (string operation)
+    {
+        if (NeedsLayout)
+        {
+            return;
+        }
+
+        VerifyAccessIfEnabled (operation);
+        SuperView?.VerifyLayoutAncestorAccess (operation);
+        (this as AdornmentView)?.Adornment?.Parent?.VerifyLayoutAncestorAccess (operation);
     }
 
     // Walks up the ancestor chain marking each ancestor as needing layout, without descending

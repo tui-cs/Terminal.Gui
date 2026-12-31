@@ -37,12 +37,14 @@ public partial class View
     /// <seealso cref="SetContentSize"/>
     public void SetContentWidth (int? contentWidth)
     {
+        VerifyAccessIfEnabled ();
+
         if (contentWidth is < 0)
         {
             throw new ArgumentException (@"Content width cannot be negative.", nameof (contentWidth));
         }
 
-        ApplyContentDimensionChange (contentWidth, _contentHeight);
+        ApplyContentDimensionChange (contentWidth, _contentHeight, nameof (SetContentWidth));
     }
 
     /// <summary>
@@ -74,12 +76,14 @@ public partial class View
     /// <seealso cref="SetContentSize"/>
     public void SetContentHeight (int? contentHeight)
     {
+        VerifyAccessIfEnabled ();
+
         if (contentHeight is < 0)
         {
             throw new ArgumentException (@"Content height cannot be negative.", nameof (contentHeight));
         }
 
-        ApplyContentDimensionChange (_contentWidth, contentHeight);
+        ApplyContentDimensionChange (_contentWidth, contentHeight, nameof (SetContentHeight));
     }
 
     /// <summary>
@@ -116,19 +120,21 @@ public partial class View
     /// <seealso cref="SetContentHeight"/>
     public void SetContentSize (Size? contentSize)
     {
+        VerifyAccessIfEnabled ();
+
         if (contentSize is { } s && (s.Width < 0 || s.Height < 0))
         {
             throw new ArgumentException (@"ContentSize cannot be negative.", nameof (contentSize));
         }
 
-        ApplyContentDimensionChange (contentSize?.Width, contentSize?.Height);
+        ApplyContentDimensionChange (contentSize?.Width, contentSize?.Height, nameof (SetContentSize));
     }
 
     /// <summary>
     ///     Internal helper that applies a content dimension change using the CWP pattern.
     ///     Both dimensions are passed so the composite <see cref="Size"/>? events fire correctly.
     /// </summary>
-    private void ApplyContentDimensionChange (int? newWidth, int? newHeight)
+    private void ApplyContentDimensionChange (int? newWidth, int? newHeight, string operation)
     {
         // Compute old and new composite sizes for CWP events.
         Size? oldComposite = _contentWidth is null && _contentHeight is null
@@ -141,6 +147,8 @@ public partial class View
         {
             return;
         }
+
+        VerifyMutationAccess (operation: operation);
 
         // CWP: Fire OnChanging / ChangingEvent (can cancel)
         ValueChangingEventArgs<Size?> changingArgs = new (oldComposite, newComposite);
@@ -337,6 +345,8 @@ public partial class View
         get => _contentWidth is null && _contentHeight is null;
         set
         {
+            VerifyAccessIfEnabled ();
+
             if (!value)
             {
                 return;
@@ -438,9 +448,18 @@ public partial class View
         get;
         set
         {
+            VerifyAccessIfEnabled ();
+
             if (field == value)
             {
                 return;
+            }
+
+            const ViewportSettingsFlags scrollBars = ViewportSettingsFlags.HasVerticalScrollBar | ViewportSettingsFlags.HasHorizontalScrollBar;
+
+            if (IsInitialized || (this is not AdornmentView && ((field ^ value) & scrollBars) != 0))
+            {
+                VerifyMutationAccess (invalidateSuperView: true);
             }
 
             ViewportSettingsFlags oldFlags = field;
@@ -516,6 +535,8 @@ public partial class View
 
     private void SetViewport (Rectangle viewport)
     {
+        VerifyAccessIfEnabled (nameof (Viewport));
+
         Rectangle oldViewport = new (_viewportLocation, Viewport.Size);
         ApplySettings (ref viewport);
 
@@ -532,6 +553,7 @@ public partial class View
             // Just call SetNeedsLayout to update the layout.
             if (_viewportLocation != viewport.Location)
             {
+                VerifyMutationAccess (operation: nameof (Viewport));
                 _viewportLocation = viewport.Location;
                 SetNeedsLayout ();
             }
@@ -542,6 +564,7 @@ public partial class View
             return;
         }
 
+        VerifyMutationAccess (invalidateSuperView: true, operation: nameof (Viewport));
         _viewportLocation = viewport.Location;
 
         // Update the Frame because we made it bigger or smaller which impacts subviews.

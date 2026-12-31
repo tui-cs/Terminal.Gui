@@ -116,6 +116,7 @@ public class Border : AdornmentImpl
                 return;
             }
 
+            Parent?.VerifyMutationAccess (operation: nameof (LineStyle));
             field = value;
 
             if (field is { })
@@ -152,6 +153,7 @@ public class Border : AdornmentImpl
                 return;
             }
 
+            Parent?.VerifyMutationAccess (invalidateSuperView: true, operation: nameof (Settings));
             field = value;
 
             if (field.HasFlag (BorderSettings.Tab) || field.HasFlag (BorderSettings.TerminalTitle))

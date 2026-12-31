@@ -19,14 +19,27 @@ public abstract class AdornmentImpl : IAdornment
         get;
         set
         {
+            field?.VerifyAccessIfEnabled (nameof (Parent));
+            value?.VerifyAccessIfEnabled (nameof (Parent));
+            View?.VerifyAssociationAccess (value?.App, nameof (Parent));
+
             if (field == value)
             {
                 return;
             }
 
+            if (View is { })
+            {
+                value?.VerifyMutationAccess (invalidateSuperView: true, operation: nameof (Parent));
+            }
+
+            int count = View is { } view && ReferenceEquals (view.Adornment, this) ? view.ExplicitApplicationCount : 0;
             field?.FrameChanged -= ParentOnFrameChanged;
+            field?.AdjustExplicitApplicationCount (-count);
             field = value;
+            field?.AdjustExplicitApplicationCount (count);
             field?.FrameChanged += ParentOnFrameChanged;
+            View?.RefreshThreadAccessApplication ();
 
             if (Parent is { })
             {
@@ -43,11 +56,14 @@ public abstract class AdornmentImpl : IAdornment
         get;
         set
         {
+            Parent?.VerifyAccessIfEnabled (nameof (Thickness));
+
             if (value == field)
             {
                 return;
             }
 
+            Parent?.VerifyMutationAccess (invalidateSuperView: true, operation: nameof (Thickness));
             field = value;
 
             OnThicknessChanged ();
@@ -73,7 +89,24 @@ public abstract class AdornmentImpl : IAdornment
     ///     <see langword="null"/> until the adornment actually needs <see cref="View"/>-level functionality
     ///     (rendering, SubViews, mouse, arrangement, shadow).
     /// </summary>
-    public AdornmentView? View { get; internal set; }
+    public AdornmentView? View
+    {
+        get;
+        internal set
+        {
+            if (field is { } previous && ReferenceEquals (previous.Adornment, this))
+            {
+                Parent?.AdjustExplicitApplicationCount (-previous.ExplicitApplicationCount);
+            }
+
+            field = value;
+
+            if (value is { } current && ReferenceEquals (current.Adornment, this))
+            {
+                Parent?.AdjustExplicitApplicationCount (current.ExplicitApplicationCount);
+            }
+        }
+    }
 
     /// <summary>
     ///     Explicit <see cref="IAdornment"/> implementation — exposes <see cref="View"/> as
@@ -93,6 +126,8 @@ public abstract class AdornmentImpl : IAdornment
         {
             return View;
         }
+
+        Parent?.VerifyAccessIfEnabled (nameof (GetOrCreateView));
 
         // Capture field-backed ViewportSettings before creating View, since the getter
         // switches to reading from View once View is non-null.
@@ -179,6 +214,8 @@ public abstract class AdornmentImpl : IAdornment
         get => View?.ViewportSettings ?? field;
         set
         {
+            Parent?.VerifyAccessIfEnabled (nameof (ViewportSettings));
+            View?.VerifyMutationAccess (invalidateSuperView: true, operation: nameof (ViewportSettings));
             field = value;
 
             if (View is { } v)
