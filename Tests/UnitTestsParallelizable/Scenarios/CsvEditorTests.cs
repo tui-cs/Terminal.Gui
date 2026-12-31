@@ -1,6 +1,7 @@
 // Codex - GPT-6
 
 using System.Data;
+using CsvHelper;
 using UICatalog.Scenarios;
 
 namespace UICatalogTests.Scenarios;
@@ -24,6 +25,25 @@ public class CsvEditorTests
             Assert.Equal ("one, two", table.Rows [0][1]);
             Assert.Equal ("Bob", table.Rows [1][0]);
             Assert.Equal (string.Empty, table.Rows [1][1]);
+        }
+        finally
+        {
+            File.Delete (file);
+        }
+    }
+
+    [Theory]
+    [InlineData ("Alice,\"unfinished\r\nBob,next", typeof (CsvFormatException))]
+    [InlineData ("Alice", typeof (IndexOutOfRangeException))]
+    public void ReadCsv_RejectsMalformedOrIncompleteRecords (string record, Type exceptionType)
+    {
+        string file = Path.GetTempFileName ();
+
+        try
+        {
+            File.WriteAllText (file, $"Name,Note\r\n{record}\r\n");
+
+            Assert.Throws (exceptionType, () => CsvEditor.ReadCsv (file, out _));
         }
         finally
         {

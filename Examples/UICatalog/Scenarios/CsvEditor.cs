@@ -436,7 +436,13 @@ public class CsvEditor : Scenario
     internal static DataTable ReadCsv (string filename, out int lineNumber)
     {
         lineNumber = 0;
-        using CsvReader reader = CsvReader.FromFile (filename, new () { Separator = ',' });
+        CsvReaderOptions options = new ()
+        {
+            Separator = ',',
+            MalformedData = CsvMalformedDataHandling.Throw,
+            MissingField = CsvMissingFieldHandling.Throw
+        };
+        using CsvReader reader = CsvReader.FromFile (filename, options);
         DataTable table = new ();
 
         foreach (string header in reader.Headers)
