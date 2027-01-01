@@ -1353,6 +1353,77 @@ public class ApplicationImplBeginEndTests (ITestOutputHelper output)
         }
     }
 
+    // Codex - GPT-6
+    [Theory]
+    [InlineData ("dispose")]
+    [InlineData ("reset")]
+    [InlineData ("end")]
+    public void Begin_AbortedInSessionBegun_EndsTokenWithoutStopNotifications (string operation)
+    {
+        using IApplication app = Application.Create ().Init (DriverRegistry.Names.ANSI);
+        using Runnable runnable = new ();
+        SessionToken? begun = null;
+        Task? pending = null;
+        int ended = 0;
+        List<bool> changing = [];
+        runnable.IsRunningChanging += (_, args) =>
+                                      {
+                                          changing.Add (args.NewValue);
+                                          args.Cancel = !args.NewValue;
+                                      };
+        runnable.IsRunningChanged += (_, _) => Assert.Fail ("Running state never changed.");
+        runnable.IsModalChanged += (_, _) => Assert.Fail ("Modal state never changed.");
+        app.SessionBegun += Abort;
+
+        if (operation != "dispose")
+        {
+            app.SessionEnded += OnEnded;
+        }
+
+        Assert.Null (app.Begin (runnable));
+        app.SessionEnded -= OnEnded;
+        Assert.NotNull (begun);
+        Assert.Null (begun.Runnable);
+        Assert.True (begun.IsDispatchClosed);
+        Assert.True (pending!.IsCanceled);
+        Assert.Empty (app.SessionStack!);
+        Assert.Null (app.TopRunnable);
+        Assert.Equal ([true], changing);
+        Assert.Equal (operation == "dispose" ? 0 : 1, ended);
+
+        return;
+
+        void Abort (object? sender, SessionTokenEventArgs args)
+        {
+            app.SessionBegun -= Abort;
+            begun = args.State;
+            pending = app.InvokeAsync (begun, () => Assert.Fail ("Aborted session ran queued work."));
+
+            switch (operation)
+            {
+                case "dispose":
+                    app.Dispose ();
+
+                    return;
+                case "reset":
+                    app.ResetState ();
+
+                    return;
+                default:
+                    app.End (begun);
+
+                    return;
+            }
+        }
+
+        void OnEnded (object? sender, SessionTokenEventArgs args)
+        {
+            Assert.Same (begun, args.State);
+            Assert.Null (args.State.Runnable);
+            ended++;
+        }
+    }
+
     private static Exception? OnWorker (Action action)
     {
         Exception? error = null;

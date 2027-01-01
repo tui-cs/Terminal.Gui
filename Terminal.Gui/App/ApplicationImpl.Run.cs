@@ -465,6 +465,7 @@ internal partial class ApplicationImpl
     {
         ArgumentNullException.ThrowIfNull (token);
         IRunnable runnable;
+        bool started;
         EventHandler<SessionTokenEventArgs>? sessionEnded;
         SynchronizationContext? endingContext;
         IMouse? mouse;
@@ -493,12 +494,13 @@ internal partial class ApplicationImpl
 
             token.EndClaimed = true;
             runnable = activeRunnable;
+            started = runnable.IsRunning;
             sessionEnded = SessionEnded;
             endingContext = SynchronizationContext;
             mouse = _mouse;
 
             // Capture before callbacks or a competing Begin can replace the top session's UI.
-            if (SessionStack?.TryPeek (out SessionToken? topToken) == true && topToken == token)
+            if (started && SessionStack?.TryPeek (out SessionToken? topToken) == true && topToken == token)
             {
                 hidePopover = Popovers?.CaptureHideActivePopover ();
                 ungrabMouse = mouse switch
@@ -511,7 +513,7 @@ internal partial class ApplicationImpl
         }
 
         ExceptionDispatchInfo? failure = null;
-        var stopping = false;
+        bool stopping = !started;
 
         Trace.Lifecycle (MainThreadId.ToString (), "End", $"{(runnable as Runnable)?.ToIdentifyingString ()}");
 
@@ -540,8 +542,12 @@ internal partial class ApplicationImpl
             }
         }
 
-        // A forced stop still runs its pre-notification if a popover callback failed.
-        RunCollectingFailure (() => stopping = !runnable.RaiseIsRunningChanging (runnable.IsRunning, false), ref failure);
+        // SessionBegun can abort Begin before there is a running state to change or veto.
+        if (started)
+        {
+            // A forced stop still runs its pre-notification if a popover callback failed.
+            RunCollectingFailure (() => stopping = !runnable.RaiseIsRunningChanging (true, false), ref failure);
+        }
 
         bool wasModal;
         IRunnable? previousRunnable = null;
@@ -561,7 +567,7 @@ internal partial class ApplicationImpl
             token.IsDispatchClosed = true;
 
             // Read under the lock: a concurrent Begin moves IsModal to the session it pushes.
-            wasModal = runnable.IsModal;
+            wasModal = started && runnable.IsModal;
 
             // SessionBegun can trigger disposal before the top runnable becomes modal.
             // The token at the top of the stack determines which session to pop.
@@ -582,15 +588,20 @@ internal partial class ApplicationImpl
                 {
                     previousRunnable = previousToken.Runnable;
 
-                    // Previous runnable becomes modal again
-                    IRunnable restored = previousRunnable;
-                    RunCollectingFailure (() => restored.SetIsModal (true), ref failure);
+                    // An aborted Begin never took modal state from the previous runnable.
+                    if (started)
+                    {
+                        IRunnable restored = previousRunnable;
+                        RunCollectingFailure (() => restored.SetIsModal (true), ref failure);
+                    }
                 }
             }
 
-            // Update cached state atomically - IsRunning and IsModal are now consistent
-            RunCollectingFailure (() => runnable.SetIsRunning (false), ref failure);
-            RunCollectingFailure (() => runnable.SetIsModal (false), ref failure);
+            if (started)
+            {
+                RunCollectingFailure (() => runnable.SetIsRunning (false), ref failure);
+                RunCollectingFailure (() => runnable.SetIsModal (false), ref failure);
+            }
 
             if (wasTop)
             {
@@ -620,13 +631,16 @@ internal partial class ApplicationImpl
             RunCollectingFailure (() => runnable.RaiseIsModalChangedEvent (false), ref failure);
         }
 
-        if (previousRunnable is { } restoredRunnable)
+        if (started && previousRunnable is { } restoredRunnable)
         {
             RunCollectingFailure (() => restoredRunnable.RaiseIsModalChangedEvent (true), ref failure);
         }
 
-        RunCollectingFailure (ReleaseMouseGrab, ref failure);
-        RunCollectingFailure (() => runnable.RaiseIsRunningChangedEvent (false), ref failure);
+        if (started)
+        {
+            RunCollectingFailure (ReleaseMouseGrab, ref failure);
+            RunCollectingFailure (() => runnable.RaiseIsRunningChangedEvent (false), ref failure);
+        }
 
         // Completing the modal session dismisses its original presentation, even after a Quit veto.
         if (wasModal && hidePopover is not null)
