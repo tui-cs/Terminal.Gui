@@ -411,38 +411,11 @@ public class CsvEditor : Scenario
 
     private void Open (string filename)
     {
-        var lineNumber = 0;
         _currentFile = null;
 
         try
         {
-            using CsvReader reader = new (File.OpenText (filename), CultureInfo.InvariantCulture);
-
-            DataTable dt = new ();
-
-            reader.Read ();
-
-            if (reader.ReadHeader () && reader.HeaderRecord is { })
-            {
-                foreach (string h in reader.HeaderRecord)
-                {
-                    dt.Columns.Add (h);
-                }
-            }
-
-            while (reader.Read ())
-            {
-                lineNumber++;
-
-                DataRow newRow = dt.Rows.Add ();
-
-                for (var i = 0; i < dt.Columns.Count; i++)
-                {
-                    newRow [i] = reader [i];
-                }
-            }
-
-            SetTable (dt);
+            SetTable (ReadCsv (filename, out _));
 
             // Only set the current filename if we successfully loaded the entire file
             _currentFile = filename;
@@ -453,11 +426,49 @@ public class CsvEditor : Scenario
         }
         catch (Exception ex)
         {
-            MessageBox.ErrorQuery (_tableView!.App!, "Open Failed", $"Error on line {lineNumber}{Environment.NewLine}{ex.Message}", "Ok");
+            MessageBox.ErrorQuery (_tableView!.App!, "Open Failed", ex.Message, "Ok");
         }
     }
 
     private void Quit () => _tableView?.App?.RequestStop ();
+
+    internal static DataTable ReadCsv (string filename, out int recordCount)
+    {
+        CsvReaderOptions options = new ()
+        {
+            Separator = ',',
+            MalformedData = CsvMalformedDataHandling.Throw,
+            MissingField = CsvMissingFieldHandling.Throw
+        };
+        using CsvReader reader = CsvReader.FromFile (filename, options);
+        IReadOnlyList<string> headers = reader.Headers;
+
+        if (headers.Count == 0)
+        {
+            throw new InvalidDataException ("No header record was found.");
+        }
+
+        DataTable table = new ();
+
+        foreach (string header in headers)
+        {
+            table.Columns.Add (header);
+        }
+
+        while (reader.Read ())
+        {
+            DataRow row = table.Rows.Add ();
+
+            for (var i = 0; i < table.Columns.Count; i++)
+            {
+                row [i] = reader.GetString (i);
+            }
+        }
+
+        recordCount = table.Rows.Count;
+
+        return table;
+    }
 
     private void RenameColumn ()
     {
@@ -485,23 +496,28 @@ public class CsvEditor : Scenario
             return;
         }
 
-        using CsvWriter writer = new (new StreamWriter (File.OpenWrite (_currentFile)), CultureInfo.InvariantCulture);
+        WriteCsv (_currentFile, _currentTable);
+    }
 
-        foreach (string col in _currentTable.Columns.Cast<DataColumn> ().Select (c => c.ColumnName))
+    internal static void WriteCsv (string filename, DataTable table)
+    {
+        using CsvWriter writer = CsvWriter.ToFile (filename);
+
+        foreach (DataColumn column in table.Columns)
         {
-            writer.WriteField (col);
+            writer.WriteField (column.ColumnName);
         }
 
-        writer.NextRecord ();
+        writer.EndRecord ();
 
-        foreach (DataRow row in _currentTable.Rows)
+        foreach (DataRow row in table.Rows)
         {
             foreach (object? item in row.ItemArray)
             {
-                writer.WriteField (item);
+                writer.WriteField (Convert.ToString (item, CultureInfo.InvariantCulture));
             }
 
-            writer.NextRecord ();
+            writer.EndRecord ();
         }
     }
 
