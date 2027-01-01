@@ -964,6 +964,69 @@ public class ApplicationPopoverTests
         Assert.Equal (reopen, app.Mouse.IsGrabbed (target));
     }
 
+    // Codex - GPT-6
+    [Theory]
+    [InlineData ("different")]
+    [InlineData ("same")]
+    [InlineData ("failure")]
+    public void Hide_ShowDuringVisibilityChange_PreservesPresentationAndFailure (string scenario)
+    {
+        using IApplication app = Application.Create ().Init (DriverRegistry.Names.ANSI);
+        ApplicationPopover popovers = app.Popovers!;
+        PopoverMenu original = new ();
+        PopoverMenu replacement = new () { Visible = false };
+        popovers.Register (original);
+        popovers.Register (replacement);
+        popovers.Show (original);
+        InvalidOperationException failure = new ("Hide failed");
+
+        if (scenario == "different")
+        {
+            original.VisibleChanged += (_, _) =>
+                                       {
+                                           popovers.Show (replacement);
+                                           Assert.True (replacement.Visible);
+                                           Assert.Same (replacement, popovers.GetActivePopover ());
+                                       };
+        }
+        else
+        {
+            original.VisibleChanging += Reopen;
+        }
+
+        if (scenario == "failure")
+        {
+            Assert.Same (failure, Record.Exception (() => popovers.Hide (original)));
+            Assert.Null (popovers.GetActivePopover ());
+
+            return;
+        }
+
+        popovers.Hide (original);
+        PopoverMenu expected = scenario == "same" ? original : replacement;
+        Assert.True (expected.Visible);
+        Assert.Same (expected, popovers.GetActivePopover ());
+
+        return;
+
+        void Reopen (object? sender, CancelEventArgs<bool> args)
+        {
+            original.VisibleChanging -= Reopen;
+            popovers.Show (original);
+            Assert.Null (popovers.GetActivePopover ());
+
+            if (scenario != "failure")
+            {
+                return;
+            }
+
+            // Replaying the deferred Show would fail validation and mask the hide exception.
+            original.ViewportSettings = ViewportSettingsFlags.None;
+
+            throw failure;
+        }
+    }
+
     private sealed class QuitCommandPopover : PopoverImpl
     {
         public QuitCommandPopover (Func<bool?> quit) => AddCommand (Command.Quit, quit);

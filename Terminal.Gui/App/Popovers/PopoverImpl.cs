@@ -171,6 +171,10 @@ public abstract class PopoverImpl : View, IPopoverView
     ///     <para>
     ///         Derived classes should override to insert positioning logic between steps 2 and 3.
     ///     </para>
+    ///     <para>
+    ///         During dismissal, <see cref="ApplicationPopover.Show"/> defers reopening the same popover
+    ///         or showing a different one while the original is still active.
+    ///     </para>
     /// </remarks>
     public virtual void MakeVisible (Point? idealScreenPosition = null, Rectangle? anchor = null)
     {
