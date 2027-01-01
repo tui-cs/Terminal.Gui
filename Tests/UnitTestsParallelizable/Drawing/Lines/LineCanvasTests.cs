@@ -1855,7 +1855,7 @@ public class LineCanvasTests (ITestOutputHelper output) : TestDriverBase
 
         static long Measure (Action<LineCanvas> action)
         {
-            LineCanvas canvas = new ();
+            using LineCanvas canvas = new ();
             canvas.AddLine (new Point (0, 0), 40, Orientation.Horizontal, LineStyle.Single);
             canvas.AddLine (new Point (0, 99), 40, Orientation.Horizontal, LineStyle.Single);
             canvas.AddLine (new Point (0, 0), 100, Orientation.Vertical, LineStyle.Single);
