@@ -542,4 +542,21 @@ public class OutputBufferWideCharTests
         // Verify Col has been advanced by 2
         Assert.Equal (6, buffer.Col);
     }
+
+    // Claude Code - Opus 5.6
+    // https://github.com/tui-cs/Terminal.Gui/issues/5936
+    [Fact]
+    [Trait ("Category", "Output")]
+    public void AddStr_VariationSelector16Emoji_OccupiesTwoColumns ()
+    {
+        OutputBufferImpl buffer = new () { Rows = 1, Cols = 5, CurrentAttribute = new (Color.White, Color.Black) };
+
+        buffer.Move (0, 0);
+        buffer.AddStr ("a\u2764\uFE0Fb");
+
+        Assert.Equal ("a", buffer.Contents! [0, 0].Grapheme);
+        Assert.Equal ("\u2764\uFE0F", buffer.Contents [0, 1].Grapheme);
+        Assert.Equal ("b", buffer.Contents [0, 3].Grapheme);
+        Assert.Equal (4, buffer.Col);
+    }
 }
