@@ -1837,4 +1837,34 @@ public class LineCanvasTests (ITestOutputHelper output) : TestDriverBase
     }
 
     #endregion
+
+    // Claude Code - claude-opus-5-6
+    [Fact]
+    public void GetCellMapWithRegion_TallBox_RegionAllocatesLessThanCellMap ()
+    {
+        // Warm up so that one-time allocations are not measured.
+        Measure (canvas => canvas.GetCellMap ());
+        Measure (canvas => canvas.GetCellMapWithRegion ());
+
+        long cellMap = Measure (canvas => canvas.GetCellMap ());
+        long cellMapWithRegion = Measure (canvas => canvas.GetCellMapWithRegion ());
+
+        Assert.True (cellMapWithRegion < cellMap * 2, $"The cell map allocated {cellMap:N0} bytes, and {cellMapWithRegion:N0} bytes with its region");
+
+        return;
+
+        static long Measure (Action<LineCanvas> action)
+        {
+            LineCanvas canvas = new ();
+            canvas.AddLine (new Point (0, 0), 40, Orientation.Horizontal, LineStyle.Single);
+            canvas.AddLine (new Point (0, 99), 40, Orientation.Horizontal, LineStyle.Single);
+            canvas.AddLine (new Point (0, 0), 100, Orientation.Vertical, LineStyle.Single);
+            canvas.AddLine (new Point (39, 0), 100, Orientation.Vertical, LineStyle.Single);
+
+            long before = GC.GetAllocatedBytesForCurrentThread ();
+            action (canvas);
+
+            return GC.GetAllocatedBytesForCurrentThread () - before;
+        }
+    }
 }

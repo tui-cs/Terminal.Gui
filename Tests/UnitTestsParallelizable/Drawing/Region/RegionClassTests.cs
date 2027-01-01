@@ -1129,4 +1129,19 @@ public class RegionClassTests
         // The intersecting cell must be excluded from a symmetric difference.
         Assert.False (a.Contains (1, 1));
     }
+
+    // Claude Code - claude-opus-5-6
+    [Fact]
+    public void FromRectangles_OverlappingAdjacentAndEmpty_MatchesUnionOneAtATime ()
+    {
+        List<Rectangle> rectangles = [new (0, 0, 10, 1), new (0, 1, 1, 3), new (9, 1, 1, 3), new (5, 0, 8, 2), new (20, 2, 0, 4), new (0, 4, 10, 1)];
+        Region expected = new ();
+
+        foreach (Rectangle rectangle in rectangles)
+        {
+            expected.Union (rectangle);
+        }
+
+        Assert.Equal (expected.GetRectangles (), Region.FromRectangles (rectangles).GetRectangles ());
+    }
 }
