@@ -1,3 +1,4 @@
+using System.Reflection;
 using Moq;
 
 namespace ApplicationTests.MouseTests;
@@ -260,6 +261,13 @@ public class MouseTests
             runnable.IsModalChanged += StartNext;
         }
 
+        if (scenario == "firstUse")
+        {
+            // Reading app.Mouse would initialize it before the stop callback can create the first grab.
+            FieldInfo mouse = typeof (ApplicationImpl).GetField ("_mouse", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            Assert.Null (mouse.GetValue (app));
+        }
+
         app.End (token);
 
         if (scenario is "replacement" or "restart")
@@ -282,9 +290,10 @@ public class MouseTests
 
     // Codex - GPT-6
     [Fact]
-    public void ViewDisposal_AfterApplicationDisposal_DoesNotRecreateMouseServices ()
+    public void ViewDisposal_WithUninitializedApp_DoesNotTouchMouse ()
     {
         Mock<IApplication> app = new ();
+        app.SetupGet (a => a.Initialized).Returns (false);
         View view = new () { App = app.Object };
         View subView = new ();
         bool disposed = false;
