@@ -321,7 +321,7 @@ public class LineCanvas : IDisposable
     public (Dictionary<Point, Cell?> CellMap, Region Region) GetCellMapWithRegion ()
     {
         Dictionary<Point, Cell?> map = new ();
-        Region region = new ();
+        List<Rectangle> spans = [];
 
         List<IntersectionDefinition> intersectionsBufferList = [];
         List<int> rowXValues = [];
@@ -369,18 +369,18 @@ public class LineCanvas : IDisposable
             {
                 if (rowXValues [i] != spanEnd + 1)
                 {
-                    // End the current span and add it to the region
-                    region.Combine (new Rectangle (spanStart, y, spanEnd - spanStart + 1, 1), RegionOp.Union);
+                    // End the current span
+                    spans.Add (new Rectangle (spanStart, y, spanEnd - spanStart + 1, 1));
                     spanStart = rowXValues [i];
                 }
                 spanEnd = rowXValues [i];
             }
 
             // Add the final span for this row
-            region.Combine (new Rectangle (spanStart, y, spanEnd - spanStart + 1, 1), RegionOp.Union);
+            spans.Add (new Rectangle (spanStart, y, spanEnd - spanStart + 1, 1));
         }
 
-        return (map, region);
+        return (map, Region.FromRectangles (spans));
     }
 
     /// <summary>
@@ -396,7 +396,7 @@ public class LineCanvas : IDisposable
         // Sort by Y then X so that within each row group, X values are in order
         IEnumerable<IGrouping<int, Point>> rowGroups = cellMap.Keys.OrderBy (p => p.Y).ThenBy (p => p.X).GroupBy (p => p.Y);
 
-        Region region = new ();
+        List<Rectangle> spans = [];
 
         foreach (IGrouping<int, Point> row in rowGroups)
         {
@@ -424,18 +424,18 @@ public class LineCanvas : IDisposable
                 }
                 else
                 {
-                    // End the current span and add it to the region
-                    region.Combine (new Rectangle (spanStart, y, spanEnd - spanStart + 1, 1), RegionOp.Union);
+                    // End the current span
+                    spans.Add (new Rectangle (spanStart, y, spanEnd - spanStart + 1, 1));
                     spanStart = xValues [i];
                     spanEnd = xValues [i];
                 }
             }
 
             // Add the final span for this row
-            region.Combine (new Rectangle (spanStart, y, spanEnd - spanStart + 1, 1), RegionOp.Union);
+            spans.Add (new Rectangle (spanStart, y, spanEnd - spanStart + 1, 1));
         }
 
-        return region;
+        return Region.FromRectangles (spans);
     }
 
     // TODO: Unless there's an obvious use case for this API we should delete it in favor of the

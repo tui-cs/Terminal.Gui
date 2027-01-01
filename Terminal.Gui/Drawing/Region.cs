@@ -88,6 +88,20 @@ public class Region
     }
 
     /// <summary>
+    ///     Creates a region that is the union of <paramref name="rectangles"/>, merging them only once. This is much cheaper
+    ///     than adding them one at a time with <see cref="Union(Rectangle)"/>, which merges the whole region on each call.
+    /// </summary>
+    /// <param name="rectangles">The rectangles to combine.</param>
+    /// <returns>The union of <paramref name="rectangles"/>.</returns>
+    internal static Region FromRectangles (List<Rectangle> rectangles)
+    {
+        Region region = new ();
+        region._rectangles.AddRange (MergeRectangles (rectangles, false));
+
+        return region;
+    }
+
+    /// <summary>
     ///     Combines <paramref name="rectangle"/> with the region using the specified operation.
     /// </summary>
     /// <param name="rectangle">The rectangle to combine.</param>
