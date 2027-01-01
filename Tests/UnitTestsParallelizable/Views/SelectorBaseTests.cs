@@ -715,6 +715,67 @@ public class SelectorBaseTests
 
     #region Navigation Keys
 
+    // Codex - GPT-6.3 Astra
+    [Theory]
+    [CombinatorialData]
+    public void NoStop_Selector_Focuses_And_Restores_Option_On_Tab (bool backward, bool flags)
+    {
+        using IApplication app = Application.Create ().Init (DriverRegistry.Names.ANSI);
+        using Runnable runnable = new ();
+        Button peer = new ();
+        SelectorBase selector = flags ? new FlagSelector { Values = [1, 2, 4] } : new OptionSelector ();
+        selector.TabBehavior = TabBehavior.NoStop;
+        selector.Labels = ["First", "Middle", "Last"];
+        runnable.Add (peer, selector);
+        app.Begin (runnable);
+        peer.SetFocus ();
+
+        Key tab = backward ? Key.Tab.WithShift : Key.Tab;
+        int index = backward ? 2 : 0;
+        Assert.True (app.Keyboard.RaiseKeyDownEvent (tab));
+        Assert.Same (selector.SubViews.ElementAt (index), selector.Focused);
+
+        if (selector is OptionSelector options)
+        {
+            Assert.Equal (index, options.FocusedItem);
+        }
+
+        Assert.True (app.Keyboard.RaiseKeyDownEvent (backward ? Key.CursorUp : Key.CursorDown));
+        View middle = selector.SubViews.ElementAt (1);
+        Assert.Same (middle, runnable.MostFocused);
+        Assert.True (app.Keyboard.RaiseKeyDownEvent (tab));
+        Assert.Same (peer, runnable.MostFocused);
+        Assert.Same (middle, selector.PreviouslyFocused);
+        Assert.True (app.Keyboard.RaiseKeyDownEvent (tab));
+        Assert.Same (middle, runnable.MostFocused);
+    }
+
+    // Codex - GPT-6.3 Astra
+    [Theory]
+    [CombinatorialData]
+    public void NoStop_Selector_Handles_Space_And_Enter_Immediately_After_Tab (bool flags, bool enter)
+    {
+        using IApplication app = Application.Create ().Init (DriverRegistry.Names.ANSI);
+        using Runnable runnable = new ();
+        Button peer = new ();
+        SelectorBase selector = flags ? new FlagSelector { Values = [1, 2], Value = 1 } : new OptionSelector ();
+        selector.TabBehavior = TabBehavior.NoStop;
+        selector.Labels = ["First", "Last"];
+        runnable.Add (peer, selector);
+        app.Begin (runnable);
+        peer.SetFocus ();
+        int accepts = 0;
+        selector.Accepting += (_, _) => accepts++;
+
+        // Space on the first item clears the flag or keeps option 0 selected.
+        // Enter on the last item preserves the flag or selects option 1.
+        Assert.True (app.Keyboard.RaiseKeyDownEvent (enter ? Key.Tab.WithShift : Key.Tab));
+        app.Keyboard.RaiseKeyDownEvent (enter ? Key.Enter : Key.Space);
+
+        Assert.Equal (enter ? 1 : 0, accepts);
+        Assert.Equal (enter ? 1 : 0, selector.Value);
+    }
+
     [Theory]
     [InlineData (SelectorStyles.None)]
     [InlineData (SelectorStyles.ShowNoneFlag)]

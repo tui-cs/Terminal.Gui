@@ -415,6 +415,199 @@ public class AdvanceFocusTests ()
         top.Dispose ();
     }
 
+    // Codex - GPT-6.3 Astra
+    [Theory]
+    [CombinatorialData]
+    public void AdvanceFocus_Enters_At_First_Eligible_TabStop_In_Direction (
+        NavigationDirection direction,
+        [CombinatorialValues (TabBehavior.TabStop, TabBehavior.TabGroup)] TabBehavior behavior,
+        bool peerFirst)
+    {
+        using View root = new () { CanFocus = true };
+        View peer = new () { CanFocus = true, TabStop = behavior };
+        View superView = new () { CanFocus = true, TabStop = behavior };
+        Button first = new () { Id = "first" };
+        Button last = new () { Id = "last" };
+        superView.Add (new Button { TabStop = TabBehavior.NoStop }, first, last, new Button { TabStop = TabBehavior.NoStop });
+        root.Add (peerFirst ? peer : superView, peerFirst ? superView : peer);
+        peer.SetFocus ();
+
+        Assert.True (root.AdvanceFocus (direction, behavior));
+        Assert.Same (direction == NavigationDirection.Forward ? first : last, root.MostFocused);
+    }
+
+    // Codex - GPT-6.3 Astra
+    [Theory]
+    [CombinatorialData]
+    public void AdvanceFocus_TabStop_Enters_Nested_TabGroup (NavigationDirection direction, bool restore)
+    {
+        using View root = new () { CanFocus = true };
+        Button peer = new ();
+        View outer = new () { CanFocus = true, TabStop = TabBehavior.TabStop };
+        FrameView frame = new ();
+        Button inner = new ();
+        frame.Add (inner);
+        outer.Add (frame);
+        root.Add (peer, outer);
+
+        if (restore)
+        {
+            // Make the saved group distinct from the default entry point in either direction.
+            outer.AddAt (0, new FrameView ());
+            outer.Add (new FrameView ());
+            inner.SetFocus ();
+        }
+
+        peer.SetFocus ();
+        Assert.True (root.AdvanceFocus (direction, TabBehavior.TabStop));
+        Assert.Same (inner, root.MostFocused);
+        Assert.True (root.AdvanceFocus (direction, TabBehavior.TabStop));
+        Assert.Same (peer, root.MostFocused);
+    }
+
+    // Codex - GPT-6.3 Astra
+    [Theory]
+    [CombinatorialData]
+    public void AdvanceFocus_TabGroup_Enters_And_Restores_Nested_Groups (NavigationDirection direction, bool peerFirst, bool includeNoStop)
+    {
+        using View root = new () { CanFocus = true };
+        FrameView peer = new ();
+        Window window = new () { Arrangement = ViewArrangement.Fixed };
+        FrameView first = new ();
+        FrameView last = new ();
+        Button firstButton = new () { Id = "first" };
+        Button lastButton = new () { Id = "last" };
+        first.Add (firstButton);
+        last.Add (lastButton);
+
+        if (includeNoStop)
+        {
+            window.Add (new Button { TabStop = TabBehavior.NoStop }, new Button { TabStop = null });
+        }
+
+        window.Add (first, last);
+
+        if (includeNoStop)
+        {
+            window.Add (new Button { TabStop = null }, new Button { TabStop = TabBehavior.NoStop });
+        }
+
+        root.Add (peerFirst ? peer : window, peerFirst ? window : peer);
+        peer.SetFocus ();
+
+        Button entry = direction == NavigationDirection.Forward ? firstButton : lastButton;
+        Button other = direction == NavigationDirection.Forward ? lastButton : firstButton;
+        Assert.True (root.AdvanceFocus (direction, TabBehavior.TabGroup));
+        Assert.Same (entry, root.MostFocused);
+        Assert.True (root.AdvanceFocus (direction, TabBehavior.TabGroup));
+        Assert.Same (other, root.MostFocused);
+        Assert.True (root.AdvanceFocus (direction, TabBehavior.TabGroup));
+        Assert.Same (peer, root.MostFocused);
+        Assert.Same (other.SuperView, window.PreviouslyFocused);
+        Assert.True (root.AdvanceFocus (direction, TabBehavior.TabGroup));
+        Assert.Same (other, root.MostFocused);
+    }
+
+    // Codex - GPT-6.3 Astra
+    [Theory]
+    [CombinatorialData]
+    public void AdvanceFocus_TabGroup_Wraps_Within_A_Single_Window (NavigationDirection direction)
+    {
+        using View root = new () { CanFocus = true };
+        Window window = new ();
+        FrameView first = new ();
+        FrameView middle = new ();
+        FrameView last = new ();
+        window.Add (first, middle, last);
+        root.Add (window);
+        middle.SetFocus ();
+
+        Assert.True (root.AdvanceFocus (direction, TabBehavior.TabGroup));
+        Assert.Same (direction == NavigationDirection.Forward ? last : first, root.MostFocused);
+        Assert.True (root.AdvanceFocus (direction, TabBehavior.TabGroup));
+        Assert.Same (direction == NavigationDirection.Forward ? first : last, root.MostFocused);
+    }
+
+    // Codex - GPT-6.3 Astra
+    [Theory]
+    [CombinatorialData]
+    public void AdvanceFocus_Automatic_Entry_Preserves_Direction_And_Allows_Cancellation (NavigationDirection direction)
+    {
+        using View root = new () { CanFocus = true };
+        Button peer = new ();
+        View target = new () { CanFocus = true };
+        target.Add (new Button ());
+        root.Add (peer, target);
+        peer.SetFocus ();
+        target.AdvancingFocus += (_, args) =>
+                                 {
+                                     Assert.Equal (direction, args.Direction);
+                                     Assert.Null (args.Behavior);
+                                     args.Cancel = true;
+                                 };
+
+        Assert.True (root.AdvanceFocus (direction, TabBehavior.TabStop));
+        Assert.Same (target, root.MostFocused);
+    }
+
+    // Codex - GPT-6.3 Astra
+    [Fact]
+    public void SetFocus_Enters_First_Focusable_SubView_Even_If_NoStop ()
+    {
+        using View superView = new () { CanFocus = true };
+        Button noStop = new () { TabStop = TabBehavior.NoStop };
+        superView.Add (noStop, new Button ());
+
+        Assert.True (superView.SetFocus ());
+        Assert.Same (noStop, superView.MostFocused);
+    }
+
+    // Codex - GPT-6.3 Astra
+    [Fact]
+    public void AdvanceFocus_Restores_Eligible_TabStop_Until_ClearFocus ()
+    {
+        using View root = new () { CanFocus = true };
+        Button peer = new ();
+        View superView = new () { CanFocus = true };
+        Button first = new () { Id = "first" };
+        Button last = new () { Id = "last" };
+        superView.Add (new Button { TabStop = TabBehavior.NoStop }, first, last);
+        root.Add (peer, superView);
+        last.SetFocus ();
+
+        Assert.True (root.AdvanceFocus (NavigationDirection.Forward, TabBehavior.TabStop));
+        Assert.Same (peer, root.MostFocused);
+        Assert.True (root.AdvanceFocus (NavigationDirection.Forward, TabBehavior.TabStop));
+        Assert.Same (last, root.MostFocused);
+
+        Assert.True (root.AdvanceFocus (NavigationDirection.Forward, TabBehavior.TabStop));
+        superView.ClearFocus ();
+        Assert.True (root.AdvanceFocus (NavigationDirection.Forward, TabBehavior.TabStop));
+        Assert.Same (first, root.MostFocused);
+    }
+
+    // Codex - GPT-6.3 Astra
+    [Fact]
+    public void AdvanceFocus_Skips_Previously_Focused_NoStop_In_Nested_SubView ()
+    {
+        using View root = new () { CanFocus = true };
+        View peer = new () { CanFocus = true };
+        View outer = new () { CanFocus = true };
+        View inner = new () { CanFocus = true };
+        Button noStop = new () { TabStop = TabBehavior.NoStop };
+        Button tabStop = new ();
+        inner.Add (noStop, tabStop);
+        outer.Add (inner);
+        root.Add (peer, outer);
+
+        Assert.True (noStop.SetFocus ());
+        peer.SetFocus ();
+        Assert.Same (noStop, inner.PreviouslyFocused);
+
+        Assert.True (root.AdvanceFocus (NavigationDirection.Forward, TabBehavior.TabStop));
+        Assert.Same (tabStop, root.MostFocused);
+    }
+
     [Fact]
     public void AdvanceFocus_NoStop_And_CanFocus_True_No_Focus ()
     {

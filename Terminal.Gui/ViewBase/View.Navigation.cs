@@ -27,6 +27,9 @@ public partial class View // Focus and cross-view navigation management (TabStop
     ///     otherwise.
     /// </returns>
     public bool AdvanceFocus (NavigationDirection direction, TabBehavior? behavior)
+        => AdvanceFocusCore (direction, behavior, entering: false);
+
+    private bool AdvanceFocusCore (NavigationDirection direction, TabBehavior? behavior, bool entering)
     {
         //Logging.Trace ($"{Id} - {direction} {behavior}");
         if (!CanBeVisible (this)) // TODO: is this check needed?
@@ -34,7 +37,8 @@ public partial class View // Focus and cross-view navigation management (TabStop
             return false;
         }
 
-        if (RaiseAdvancingFocus (direction, behavior))
+        // Controls such as Markdown distinguish automatic entry from an explicit navigation command.
+        if (RaiseAdvancingFocus (direction, entering ? null : behavior))
         {
             return true;
         }
@@ -48,7 +52,7 @@ public partial class View // Focus and cross-view navigation management (TabStop
 
         // AdvanceFocus did not advance - do we wrap, or move up to the superview?
 
-        View [] focusChain = GetFocusChain (direction, behavior);
+        View [] focusChain = GetFocusChain (direction, behavior, entering);
 
         if (focusChain.Length == 0)
         {
@@ -123,8 +127,9 @@ public partial class View // Focus and cross-view navigation management (TabStop
             return view == this;
         }
 
-        // The subview does not have focus, but at least one other that can. Can this one be focused?
-        (bool focusSet, bool _) = view.SetHasFocusTrue (Focused);
+        // Preserve the keyboard navigation scope on entry. Explicit focus remains unrestricted.
+        TabBehavior? entryBehavior = behavior is TabBehavior.TabStop or TabBehavior.TabGroup ? behavior : null;
+        (bool focusSet, bool _) = view.SetHasFocusTrue (Focused, direction: direction, behavior: entryBehavior);
 
         return focusSet;
 
@@ -147,20 +152,30 @@ public partial class View // Focus and cross-view navigation management (TabStop
                 focusedTabGroupIndex++;
             }
 
-            View [] subViews = focusChain [focusedTabGroupIndex].GetFocusChain (NavigationDirection.Forward, TabBehavior.TabStop);
+            View group = focusChain [focusedTabGroupIndex];
 
-            if (subViews.Length <= 0)
+            // Prefer a direct TabStop on wrap. An already focused group cannot re-enter via SetHasFocusTrue.
+            View [] subViews = group.GetFocusChain (direction, TabBehavior.TabStop);
+
+            if (subViews.Length == 0 && group.HasFocus)
             {
+                View? nestedGroup = group.GetFocusChain (direction, TabBehavior.TabGroup, entering: true).FirstOrDefault ();
+
+                return nestedGroup?.SetFocusCore (direction, TabBehavior.TabGroup) == true;
+            }
+
+            if (subViews.Length == 0)
+            {
+                // Let normal group entry restore or select a nested TabGroup.
                 return false;
             }
 
-            if (focusChain [focusedTabGroupIndex].PreviouslyFocused is null || subViews.All (v => v != focusChain [focusedTabGroupIndex].PreviouslyFocused))
+            if (group.PreviouslyFocused is { } previous && subViews.Contains (previous) && previous.SetFocusCore (direction, TabBehavior.TabGroup))
             {
-                return subViews [0].SetFocus ();
+                return true;
             }
 
-            // We have a subview that can be focused
-            return focusChain [focusedTabGroupIndex].PreviouslyFocused!.SetFocus () || subViews [0].SetFocus ();
+            return subViews [0].SetFocusCore (direction, TabBehavior.TabGroup);
         }
     }
 
@@ -430,17 +445,15 @@ public partial class View // Focus and cross-view navigation management (TabStop
     /// <returns>
     ///     Returns true if focus was restored to a subview, false otherwise.
     /// </returns>
-    internal bool RestoreFocus ()
+    internal bool RestoreFocus (NavigationDirection direction = NavigationDirection.Forward, TabBehavior? behavior = null)
     {
-        // Ignore TabStop
-        View [] indices = GetFocusChain (NavigationDirection.Forward, null);
-
-        if (Focused is { } || PreviouslyFocused is null || !indices.Contains (PreviouslyFocused))
+        if (Focused is { } || PreviouslyFocused is null
+            || !GetFocusChain (NavigationDirection.Forward, behavior, entering: true).Contains (PreviouslyFocused))
         {
             return false;
         }
 
-        if (PreviouslyFocused.SetFocus ())
+        if (PreviouslyFocused.SetFocusCore (direction, behavior))
         {
             return true;
         }
@@ -552,9 +565,11 @@ public partial class View // Focus and cross-view navigation management (TabStop
     ///     </para>
     /// </remarks>
     /// <returns><see langword="true"/> if the focus changed; <see langword="true"/> false otherwise.</returns>
-    public bool SetFocus ()
+    public bool SetFocus () => SetFocusCore (NavigationDirection.Forward, null);
+
+    private bool SetFocusCore (NavigationDirection direction, TabBehavior? behavior)
     {
-        (bool focusSet, bool _) = SetHasFocusTrue (App?.Navigation?.GetFocused ());
+        (bool focusSet, bool _) = SetHasFocusTrue (App?.Navigation?.GetFocused (), direction: direction, behavior: behavior);
 
         return focusSet;
     }
@@ -578,9 +593,14 @@ public partial class View // Focus and cross-view navigation management (TabStop
     ///     view.
     /// </param>
     /// <param name="traversingUp"></param>
+    /// <param name="direction">The direction to follow when entering SubViews.</param>
+    /// <param name="behavior">The filter for restoring or advancing focus into SubViews.</param>
     /// <returns><see langword="true"/> if <see cref="HasFocus"/> was changed to <see langword="true"/>.</returns>
     /// <exception cref="InvalidOperationException"></exception>
-    private (bool focusSet, bool cancelled) SetHasFocusTrue (View? currentFocusedView, bool traversingUp = false)
+    private (bool focusSet, bool cancelled) SetHasFocusTrue (View? currentFocusedView,
+                                                           bool traversingUp = false,
+                                                           NavigationDirection direction = NavigationDirection.Forward,
+                                                           TabBehavior? behavior = null)
     {
         Debug.Assert (SuperView is null || IsInHierarchy (SuperView, this));
 
@@ -648,18 +668,10 @@ public partial class View // Focus and cross-view navigation management (TabStop
         // Ensure that the peer loses focus
         focusedPeer?.SetHasFocusFalse (this, true);
 
-        if (!traversingUp)
+        if (!traversingUp && !RestoreFocus (direction, behavior) && AdvanceFocusCore (direction, behavior, entering: true))
         {
-            // Restore focus to the previously focused subview, if any
-            if (!RestoreFocus ())
-            {
-                // Couldn't restore focus, so use Advance to navigate to the next focusable subview, if any
-                if (AdvanceFocus (NavigationDirection.Forward, null))
-                {
-                    // Focus advanced to a subview; prevent the exception below
-                    previousValue = !HasFocus;
-                }
-            }
+            // Focus advanced to a SubView. Account for any focus change before checking the post-condition.
+            previousValue = !HasFocus;
         }
 
         // Now make sure the old focused view loses focus
@@ -990,29 +1002,26 @@ public partial class View // Focus and cross-view navigation management (TabStop
     /// </summary>
     /// <param name="direction"></param>
     /// <param name="behavior"></param>
+    /// <param name="entering">On keyboard entry, include both direct TabStops and nested TabGroups.</param>
     /// <returns></returns>
-    internal View [] GetFocusChain (NavigationDirection direction, TabBehavior? behavior)
+    internal View [] GetFocusChain (NavigationDirection direction, TabBehavior? behavior, bool entering = false)
     {
-        IEnumerable<View>? filteredSubViews;
+        bool keyboardEntry = entering && behavior is TabBehavior.TabStop or TabBehavior.TabGroup;
 
-        if (behavior.HasValue)
-        {
-            filteredSubViews = GetSubViews (includeBorder: true, includePadding: true).Where (v => v.TabStop == behavior && v is { CanFocus: true, Visible: true, Enabled: true });
-        }
-        else
-        {
-            filteredSubViews = GetSubViews (includeBorder: true, includePadding: true).Where (v => v is { CanFocus: true, Visible: true, Enabled: true });
-        }
+        bool MatchesBehavior (TabBehavior? tabStop) => keyboardEntry ? tabStop is TabBehavior.TabStop or TabBehavior.TabGroup : tabStop == behavior;
+
+        IEnumerable<View> filteredSubViews = GetSubViews (includeBorder: true, includePadding: true)
+                                            .Where (v => v is { CanFocus: true, Visible: true, Enabled: true }
+                                                         && (behavior is null || MatchesBehavior (v.TabStop)));
 
         if (this is not IAdornmentView)
         {
 
-            if (Padding.View is { CanFocus: true, Visible: true, Enabled: true } && (Padding.View?.TabStop == null || Padding.View?.TabStop == behavior) && Padding.Thickness != Thickness.Empty)
+            if (Padding.View is { CanFocus: true, Visible: true, Enabled: true } padding
+                && ((!entering && padding.TabStop is null) || MatchesBehavior (padding.TabStop))
+                && Padding.Thickness != Thickness.Empty)
             {
-                if (Padding.View is { })
-                {
-                    filteredSubViews = filteredSubViews.Append (Padding.View);
-                }
+                filteredSubViews = filteredSubViews.Append (padding);
             }
             //else if (Border.View is { CanFocus: true, Visible: true, Enabled: true } && (Border.View?.TabStop == null || Border.View?.TabStop == behavior) && Border.Thickness != Thickness.Empty)
             //{
