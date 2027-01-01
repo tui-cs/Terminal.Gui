@@ -51,10 +51,25 @@ public static class StringExtensions
     }
 
     /// <summary>Gets the number of columns the string occupies in the terminal.</summary>
-    /// <remarks>This is a Terminal.Gui extension method to <see cref="string"/> to support TUI text manipulation.</remarks>
+    /// <remarks>
+    ///     <para>
+    ///         This is a Terminal.Gui extension method to <see cref="string"/> to support TUI text manipulation.
+    ///     </para>
+    ///     <para>
+    ///         Each grapheme counts as at most 2 columns. Variation selector 16 (U+FE0F) can widen the character before
+    ///         it: U+2764 (❤) is 1 column, and the sequence U+2764 U+FE0F (❤️) is 2 columns.
+    ///     </para>
+    ///     <para>
+    ///         Widths follow <a href="https://github.com/spectreconsole/wcwidth">Wcwidth</a>. A terminal or font may draw
+    ///         a character wider or narrower than its measured width.
+    ///     </para>
+    /// </remarks>
     /// <param name="str">The string to measure.</param>
     /// <param name="ignoreLessThanZero">Indicates whether to ignore values ​​less than zero, such as control keys.</param>
-    /// <returns></returns>
+    /// <returns>
+    ///     The number of columns, or 0 if the string is <see langword="null"/> or empty. The result can be negative if
+    ///     <paramref name="ignoreLessThanZero"/> is <see langword="false"/> and the string has control characters.
+    /// </returns>
     public static int GetColumns (this string str, bool ignoreLessThanZero = true)
     {
         if (string.IsNullOrEmpty (str))
