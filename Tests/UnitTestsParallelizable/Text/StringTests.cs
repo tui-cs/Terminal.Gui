@@ -124,6 +124,28 @@ public class StringTests
         Assert.True (graphemeWidth <= runeSum, "GetColumns should never exceed rune sum");
     }
 
+    // Claude Code - Opus 5.6
+    // https://github.com/tui-cs/Terminal.Gui/issues/5936
+    [Theory]
+    [InlineData ("\u2764", 1)] // U+2764 (❤) heavy black heart, without VS16
+    [InlineData ("\u2764\uFE0F", 2)] // U+2764 U+FE0F (❤️) the same heart, with VS16
+    [InlineData ("\u2694", 1)] // Crossed swords, text presentation
+    [InlineData ("\u2694\uFE0F", 2)]
+    [InlineData ("\u26A0\uFE0F", 2)] // Warning sign
+    [InlineData ("\u2714\uFE0F", 2)] // Heavy check mark
+    [InlineData ("\u2139\uFE0F", 2)] // Information source
+    [InlineData ("1\uFE0F\u20E3", 2)] // Keycap one
+    [InlineData ("\u2615\uFE0F", 2)] // Hot beverage, already wide without VS16
+    [InlineData ("\u2764\uFE0E", 1)] // VS15 requests text presentation
+    [InlineData ("a\uFE0F", 1)] // VS16 has no effect on a base that is not an emoji
+    [InlineData ("\uFE0F", 0)] // VS16 alone
+    [InlineData ("a\u2764\uFE0Fb", 4)]
+    public void TestGetColumns_VariationSelector16 (string str, int expected)
+    {
+        Assert.Equal (expected, str.GetColumns ());
+        Assert.Equal (expected, str.GetColumns (false));
+    }
+
     [Theory]
     [InlineData (null)]
     [InlineData ("")]

@@ -25,6 +25,9 @@ namespace Terminal.Gui.Drawing;
 /// </remarks>
 public static class GraphemeHelper
 {
+    // Requests emoji presentation for the preceding character.
+    private const char VARIATION_SELECTOR_16 = '\uFE0F';
+
     /// <summary>
     ///     Enumerates extended grapheme clusters from a string.
     ///     Handles surrogate pairs, combining marks, and basic ZWJ sequences.
@@ -56,7 +59,16 @@ public static class GraphemeHelper
             int width = rune.GetColumns ();
             columns = checked(columns + (ignoreLessThanZero && width < 0 ? 0 : width));
         }
-        return Math.Min (columns, 2);
+
+        if (columns != 1 || !grapheme.Contains (VARIATION_SELECTOR_16))
+        {
+            return Math.Min (columns, 2);
+        }
+
+        // VS16 has no width itself but can widen its base, so the sum misses it. Wcwidth gives 1 column for
+        // U+2764 (❤) and 2 columns for the sequence U+2764 U+FE0F (❤️).
+        // Only VS16 graphemes are measured as a whole because Wcwidth and the sum can differ for other scripts.
+        return Math.Clamp (RuneExtensions.GetTextColumns (grapheme), 1, 2);
     }
 
     /// <summary>

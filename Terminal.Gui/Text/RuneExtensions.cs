@@ -135,6 +135,15 @@ public static class RuneExtensions
         }
     }
 
+    // Measures the text as a whole, so variation selectors can change the width of the preceding character.
+    internal static int GetTextColumns (ReadOnlySpan<char> text)
+    {
+        lock (_wcwidthLock)
+        {
+            return UnicodeCalculator.GetWidth (text);
+        }
+    }
+
     /// <summary>Get number of bytes required to encode the rune, based on the provided encoding.</summary>
     /// <remarks>This is a Terminal.Gui extension method to <see cref="System.Text.Rune"/> to support TUI text manipulation.</remarks>
     /// <param name="rune">The rune to probe.</param>
