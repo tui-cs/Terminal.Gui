@@ -193,8 +193,10 @@ internal partial class ApplicationImpl
         {
             lock (_disposeLock)
             {
-                // The legacy singleton supports Init/Dispose/Init. Modern instances stay disposed even when a
-                // notification failed: DisposeCore has already completed teardown before rethrowing that failure.
+                // Allow re-initialization of the legacy singleton for the sequence
+                // Application.Init () -> Application.Shutdown () -> Application.Init ().
+                // Modern instances stay disposed even if a notification failed because
+                // DisposeCore completed teardown before rethrowing that failure.
                 _disposed = this != _instance;
                 _disposingThreadId = 0;
                 _disposeCompletion!.SetResult ();
@@ -214,6 +216,8 @@ internal partial class ApplicationImpl
         // Publish shutdown before waiting for the render gate so nested modal loops can unwind.
         RunCollectingFailure (StopDispatching, ref failure);
         RunCollectingFailure (() => Coordinator?.Stop (), ref failure);
+
+        // Raise InstanceDisposed before the DEBUG assertions so tests can unsubscribe from instance events.
         RunCollectingFailure (() => Application.RaiseInstanceDisposed (this), ref failure);
 
 #if DEBUG
@@ -235,6 +239,7 @@ internal partial class ApplicationImpl
             RunCollectingFailure (() => RaiseInitializedChanged (this, new EventArgs<bool> (in init)), ref failure);
         }
 
+        // Clear InitializedChanged after the shutdown notification to release subscribers.
         InitializedChanged = null;
         failure?.Throw ();
     }
@@ -262,9 +267,12 @@ internal partial class ApplicationImpl
     {
         Trace.Lifecycle (MainThreadId?.ToString (), "Shutdown");
         ExceptionDispatchInfo? failure = null;
+
+        // === 0. Stop dispatching and stop all timers ===
         RunCollectingFailure (StopDispatching, ref failure);
         RunCollectingFailure (TimedEvents.StopAll, ref failure);
 
+        // === 1. Stop all running runnables ===
         // Pair with Begin's shutdown check so every published session is included.
         SessionToken [] sessions;
 
@@ -279,10 +287,16 @@ internal partial class ApplicationImpl
             RunCollectingFailure (() => EndSession (token, force: true), ref failure);
         }
 
+        // === 2. Close and dispose popovers owned by the application ===
         RunCollectingFailure (() => Popovers?.Dispose (), ref failure);
         Popovers = null;
+
+        // === 3. Close and dispose tooltips owned by the application ===
         RunCollectingFailure (() => ToolTips?.Dispose (), ref failure);
         ToolTips = null;
+
+        // === 4a. Clean up runnables ===
+        // The caller is responsible for disposing TopRunnable.
         SessionStack?.Clear ();
 
 #if DEBUG_IDISPOSABLE
@@ -294,6 +308,7 @@ internal partial class ApplicationImpl
 
         TopRunnable = null;
 
+        // === 4b. Clean up the driver ===
         // Capture-and-null before cleanup so a competing Dispose does not dispose the same driver twice.
         IDriver? driver = Driver;
         Driver = null;
@@ -307,12 +322,15 @@ internal partial class ApplicationImpl
             RunCollectingFailure (driver.Dispose, ref failure);
         }
 
+        // === 5. Clear run state ===
         Iteration = null;
         SessionBegun = null;
         SessionEnded = null;
         StopAfterFirstIteration = false;
         ClearScreenNextIteration = false;
 
+        // === 6. Reset input systems ===
+        // Dispose Keyboard and Mouse to unsubscribe from events. Both are lazy-initialized on next access.
         if (_keyboard is IDisposable keyboardDisposable)
         {
             RunCollectingFailure (keyboardDisposable.Dispose, ref failure);
@@ -327,10 +345,15 @@ internal partial class ApplicationImpl
 
         _mouse = null;
 
+        // === 7. Clear screen state ===
         ScreenChanged = null;
+
+        // === 8. Reset initialization state ===
         Initialized = false;
         MainThreadId = null;
         ResetHasEndedSession ();
+
+        // === 9. Unsubscribe from Application static property change events ===
         RunCollectingFailure (UnsubscribeApplicationEvents, ref failure);
         failure?.Throw ();
     }
