@@ -16,7 +16,7 @@ namespace Terminal.Gui.App;
 ///     <para>This class is designed to be managed by <see cref="ApplicationImpl"/></para>
 /// </summary>
 /// <typeparam name="TInputRecord">Type of raw input events, e.g. <see cref="ConsoleKeyInfo"/> for .NET driver</typeparam>
-internal class MainLoopCoordinator<TInputRecord> : IMainLoopCoordinator, IInlineRenderCoordinator, IMouseReportingCoordinator where TInputRecord : struct
+internal class MainLoopCoordinator<TInputRecord> : IMainLoopCoordinator, IInlineRenderCoordinator, IMouseReportingCoordinator, IRenderGateOwner where TInputRecord : struct
 {
     /// <summary>
     ///     Creates a new coordinator that will manage the main UI loop and input thread.
@@ -108,6 +108,8 @@ internal class MainLoopCoordinator<TInputRecord> : IMainLoopCoordinator, IInline
             _loop.Iteration ();
         }
     }
+
+    bool IRenderGateOwner.IsRenderGateHeldByCurrentThread => _oLockInitialization.IsHeldByCurrentThread;
 
     int IInlineRenderCoordinator.InitialCursorRow => _loop.SizeMonitor.InitialCursorRow;
 

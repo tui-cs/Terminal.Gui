@@ -1,3 +1,6 @@
+using System.Reflection;
+using Moq;
+
 namespace ApplicationTests.MouseTests;
 
 /// <summary>
@@ -215,5 +218,89 @@ public class MouseTests
 
         application.Mouse.RaiseMouseEvent (mouse);
         Assert.Equal (expectedClickedCount, clickedCount);
+    }
+
+    // Codex - GPT-6
+    [Theory]
+    [InlineData ("original")]
+    [InlineData ("subView")]
+    [InlineData ("adornment")]
+    [InlineData ("firstUse")]
+    [InlineData ("replacement")]
+    [InlineData ("restart")]
+    public void End_ReleasesOnlyTheEndingSessionsGrab (string scenario)
+    {
+        // The .NET driver leaves Mouse uninitialized until the first grab.
+        string driver = scenario == "firstUse" ? DriverRegistry.Names.DOTNET : DriverRegistry.Names.ANSI;
+        using IApplication app = Application.Create ().Init (driver);
+        using Runnable runnable = new ();
+        using Runnable replacement = new ();
+        View subView = new ();
+        runnable.Add (subView);
+        SessionToken token = app.Begin (runnable)!;
+        Runnable next = scenario == "restart" ? runnable : replacement;
+
+        if (scenario != "firstUse")
+        {
+            app.Mouse.GrabMouse (runnable);
+            Assert.True (app.Mouse.IsGrabbed (runnable));
+        }
+
+        if (scenario is "subView" or "adornment" or "firstUse")
+        {
+            View target = scenario == "adornment" ? runnable.Border.GetOrCreateView () : subView;
+            runnable.IsRunningChanging += (_, _) =>
+                                          {
+                                              app.Mouse.GrabMouse (target);
+                                              Assert.True (app.Mouse.IsGrabbed (target));
+                                          };
+        }
+
+        if (scenario is "replacement" or "restart")
+        {
+            runnable.IsModalChanged += StartNext;
+        }
+
+        if (scenario == "firstUse")
+        {
+            // Reading app.Mouse would initialize it before the stop callback can create the first grab.
+            FieldInfo mouse = typeof (ApplicationImpl).GetField ("_mouse", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            Assert.Null (mouse.GetValue (app));
+        }
+
+        app.End (token);
+
+        if (scenario is "replacement" or "restart")
+        {
+            Assert.True (app.Mouse.IsGrabbed (next));
+            app.End (Assert.Single (app.SessionStack!));
+        }
+
+        Assert.False (app.Mouse.IsGrabbed ());
+
+        return;
+
+        void StartNext (object? sender, EventArgs<bool> args)
+        {
+            runnable.IsModalChanged -= StartNext;
+            app.Begin (next);
+            app.Mouse.GrabMouse (next);
+        }
+    }
+
+    // Codex - GPT-6
+    [Fact]
+    public void ViewDisposal_WithUninitializedApp_DoesNotTouchMouse ()
+    {
+        Mock<IApplication> app = new ();
+        app.SetupGet (a => a.Initialized).Returns (false);
+        View view = new () { App = app.Object };
+        View subView = new ();
+        bool disposed = false;
+        subView.Disposing += (_, _) => disposed = true;
+        view.Add (subView);
+        view.Dispose ();
+        Assert.True (disposed);
+        app.VerifyGet (a => a.Mouse, Times.Never);
     }
 }

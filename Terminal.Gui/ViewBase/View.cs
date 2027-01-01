@@ -115,9 +115,9 @@ public partial class View : IDisposable, ISupportInitializeNotification
         DisposeAdornments ();
         DisposeScrollBars ();
 
-        if (App is { } && App.Mouse.IsGrabbed (this))
+        if (App is { Initialized: true } app && app.Mouse.IsGrabbed (this))
         {
-            App.Mouse.UngrabMouse ();
+            app.Mouse.UngrabMouse ();
         }
 
         for (int i = InternalSubViews.Count - 1; i >= 0; i--)

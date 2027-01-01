@@ -1,3 +1,4 @@
+using System.Runtime.ExceptionServices;
 using Terminal.Gui.Tracing;
 
 namespace Terminal.Gui.App;
@@ -6,6 +7,10 @@ namespace Terminal.Gui.App;
 ///     Helper class for support of <see cref="IPopoverView"/> views for <see cref="IApplication"/>. Held by
 ///     <see cref="IApplication.Popovers"/>
 /// </summary>
+/// <remarks>
+///     Popover operations are single-threaded. The UI thread manages popovers during normal operation
+///     and the disposing thread takes over during teardown.
+/// </remarks>
 public sealed class ApplicationPopover : IDisposable
 {
     /// <summary>
@@ -15,23 +20,34 @@ public sealed class ApplicationPopover : IDisposable
 
     private readonly List<IPopoverView> _popovers = [];
 
-    private IPopoverView? _activePopover;
+    // Each Show publishes a new identity, even when it reuses the same view. Volatile and
+    // CompareExchange let End capture and clear only that presentation across callbacks.
+    // They do not synchronize registration, dismissal or other view operations.
+    private PopoverPresentation? _activePopover;
+    private readonly Stack<PopoverPresentation> _dismissing = new ();
+    private IPopoverView? _pendingShow;
+
+    private sealed class PopoverPresentation (IPopoverView view)
+    {
+        public IPopoverView View { get; } = view;
+    }
 
     /// <inheritdoc/>
     public void Dispose ()
     {
-        Hide ();
+        ExceptionDispatchInfo? failure = null;
+        ApplicationImpl.RunCollectingFailure (() => Hide (), ref failure);
 
-        foreach (IPopoverView popover in _popovers)
+        // Disposing handlers can change the registration list.
+        foreach (IDisposable disposable in _popovers.OfType<IDisposable> ().ToArray ())
         {
-            if (popover is IDisposable disposable)
-            {
-                disposable.Dispose ();
-            }
+            ApplicationImpl.RunCollectingFailure (disposable.Dispose, ref failure);
         }
 
         _popovers.Clear ();
-        _activePopover = null;
+        _pendingShow = null;
+        Volatile.Write (ref _activePopover, null);
+        failure?.Throw ();
     }
 
     /// <summary>
@@ -84,9 +100,9 @@ public sealed class ApplicationPopover : IDisposable
 
         // A VisibleChanged handler may have re-registered via MakeVisible and restored
         // _activePopover. The caller asked to deregister.
-        if (GetActivePopover () == popover)
+        if (Volatile.Read (ref _activePopover) is { } presentation && presentation.View == popover)
         {
-            _activePopover = null;
+            Interlocked.CompareExchange (ref _activePopover, null, presentation);
         }
 
         _popovers.Remove (popover);
@@ -103,7 +119,7 @@ public sealed class ApplicationPopover : IDisposable
     ///     Note, the active pop over does not necessarily to be registered with the application.
     /// </remarks>
     /// <returns></returns>
-    public IPopoverView? GetActivePopover () => _activePopover;
+    public IPopoverView? GetActivePopover () => Volatile.Read (ref _activePopover)?.View;
 
     /// <summary>
     ///     Causes the specified popover to be hidden.
@@ -113,22 +129,85 @@ public sealed class ApplicationPopover : IDisposable
     /// <param name="popover">If <see langword="null"/>, the active popover will be hidden.</param>
     public void Hide (IPopoverView? popover = null)
     {
-        popover ??= GetActivePopover ();
-
-        if (_activePopover != popover)
+        if (Volatile.Read (ref _activePopover) is not { } presentation || (popover is not null && presentation.View != popover))
         {
             return;
         }
 
-        // If there's an existing popover, hide it.
-        _activePopover = null;
-        popover?.Visible = false;
+        HidePresentation (presentation, requestQuit: false);
+    }
 
-        // Need View cast for TopRunnableView access
-        if (popover is View popoverView)
+    // A callback can reopen the same view. Only dismiss the presentation captured before the callback.
+    internal Action<bool>? CaptureHideActivePopover ()
+    {
+        PopoverPresentation? presentation = Volatile.Read (ref _activePopover);
+
+        return presentation is null ? null : requestQuit => HidePresentation (presentation, requestQuit);
+    }
+
+    private void HidePresentation (PopoverPresentation presentation, bool requestQuit)
+    {
+        if (!ReferenceEquals (Volatile.Read (ref _activePopover), presentation))
         {
-            popoverView.App?.TopRunnableView?.SetNeedsDraw ();
+            return;
         }
+
+        // Quit can set Visible to false, which calls Hide again from PopoverImpl.OnVisibleChanged.
+        _dismissing.Push (presentation);
+        IPopoverView? pending = null;
+
+        try
+        {
+            Dismiss (presentation, requestQuit);
+        }
+        finally
+        {
+            _dismissing.Pop ();
+
+            if (_dismissing.Count == 0)
+            {
+                pending = _pendingShow;
+                _pendingShow = null;
+            }
+        }
+
+        // A failed dismissal discards the request so Show cannot mask the original exception.
+        if (pending is null || !IsRegistered (pending))
+        {
+            return;
+        }
+
+        Show (pending);
+    }
+
+    private void Dismiss (PopoverPresentation presentation, bool requestQuit)
+    {
+        if (requestQuit && presentation.View is View { Visible: true } view && !QuitAllowsHide (view) && view.Visible)
+        {
+            return;
+        }
+
+        if (!ReferenceEquals (Interlocked.CompareExchange (ref _activePopover, null, presentation), presentation))
+        {
+            return;
+        }
+
+        presentation.View.Visible = false;
+
+        if (presentation.View is not View popoverView)
+        {
+            return;
+        }
+
+        popoverView.App?.TopRunnableView?.SetNeedsDraw ();
+
+        // A grab on a SubView survives setting Visible on the popover itself.
+        if (popoverView.Visible || _pendingShow == presentation.View || App is not { Initialized: true, Mouse: ApplicationMouse mouse })
+        {
+            return;
+        }
+
+        mouse.UngrabMouseInHierarchy (popoverView);
     }
 
     /// <summary>
@@ -183,17 +262,21 @@ public sealed class ApplicationPopover : IDisposable
     }
 
     /// <summary>
-    ///     Shows <paramref name="popover"/>. IPopoverView implementations should use OnVisibleChanaged/VisibleChanged to be
-    ///     notified when the user has done something to cause the popover to be hidden.
+    ///     Shows a registered popover.
     /// </summary>
     /// <remarks>
     ///     <para>
-    ///         This API calls <see cref="Register"/>. To disable the popover from processing keyboard events,
-    ///         either call <see cref="DeRegister"/> to
-    ///         remove the popover from the application or set <see cref="IPopoverView.Enabled"/> to <see langword="false"/>.
+    ///         To show a popover, call <see cref="Register"/> before calling this method.
+    ///         To disable keyboard handling, call <see cref="DeRegister"/> or set
+    ///         <see cref="IPopoverView.Enabled"/> to <see langword="false"/>.
+    ///     </para>
+    ///     <para>
+    ///         During dismissal, a request to reopen the same popover or to show another while the original
+    ///         is still active waits until dismissal returns normally. The latest request wins.
+    ///         Once the original is no longer active, a different popover appears immediately.
     ///     </para>
     /// </remarks>
-    /// <param name="popover"></param>
+    /// <param name="popover">The registered popover to show.</param>
     public void Show (IPopoverView? popover)
     {
         if (!IsRegistered (popover))
@@ -210,11 +293,26 @@ public sealed class ApplicationPopover : IDisposable
             return;
         }
 
-        // If there's an existing popover, hide it.
-        if (_activePopover is { })
+        foreach (PopoverPresentation dismissing in _dismissing)
         {
-            _activePopover.Visible = false;
-            _activePopover = null;
+            if (dismissing.View != popover && !ReferenceEquals (Volatile.Read (ref _activePopover), dismissing))
+            {
+                continue;
+            }
+
+            _pendingShow = popover;
+
+            return;
+        }
+
+        // A newer synchronous request supersedes an earlier deferred one.
+        _pendingShow = null;
+
+        // If there's an existing popover, hide it.
+        if (Volatile.Read (ref _activePopover) is { } previous)
+        {
+            previous.View.Visible = false;
+            Interlocked.CompareExchange (ref _activePopover, null, previous);
         }
 
         if (popover is null)
@@ -244,7 +342,7 @@ public sealed class ApplicationPopover : IDisposable
             }
         }
 
-        _activePopover = popover;
+        Volatile.Write (ref _activePopover, new PopoverPresentation (popover));
         popover.Enabled = true;
         popover.Visible = true;
     }
@@ -301,13 +399,14 @@ public sealed class ApplicationPopover : IDisposable
             return;
         }
 
-        if (visiblePopoverView.Visible
-            && (!visiblePopoverView.GetSupportedCommands ().Contains (Command.Quit)
-                || (visiblePopoverView.InvokeCommand (Command.Quit) is true && visiblePopoverView.Visible)))
+        if (visiblePopoverView.Visible && QuitAllowsHide (visiblePopoverView) && visiblePopoverView.Visible)
         {
             visiblePopoverView.Visible = false;
         }
     }
+
+    private static bool QuitAllowsHide (View view) =>
+        !view.GetSupportedCommands ().Contains (Command.Quit) || view.InvokeCommand (Command.Quit) is true;
 
     /// <summary>
     ///     INTERNAL: Dispatches <paramref name="key"/> to inactive popovers. Inactive popovers only get hotkeys.

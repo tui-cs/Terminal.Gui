@@ -1034,4 +1034,403 @@ public class ApplicationImplBeginEndTests (ITestOutputHelper output)
             app.RequestStop (runnable);
         }
     }
+
+    // Codex - GPT-6
+    [Theory]
+    [InlineData (true)]
+    [InlineData (false)]
+    public void End_BeneathTop_PreservesActivePopoverAndGrab (bool nested)
+    {
+        using IApplication app = Application.Create ().Init (DriverRegistry.Names.ANSI);
+        using Runnable outer = new ();
+        using Runnable inner = new ();
+        if (nested)
+        {
+            outer.Add (inner);
+        }
+
+        SessionToken outerToken = app.Begin (outer)!;
+        SessionToken innerToken = app.Begin (inner)!;
+        PopoverMenu popover = new ();
+        app.Popovers!.Register (popover);
+        app.Popovers.Show (popover);
+        app.Mouse.GrabMouse (inner);
+
+        app.End (outerToken);
+
+        Assert.Same (popover, app.Popovers.GetActivePopover ());
+        Assert.True (popover.Visible);
+        Assert.True (app.Mouse.IsGrabbed (inner));
+        app.End (innerToken);
+        Assert.Null (app.Popovers.GetActivePopover ());
+        Assert.False (app.Mouse.IsGrabbed ());
+
+        if (nested)
+        {
+            outer.Remove (inner);
+        }
+    }
+
+    // Codex - GPT-6
+    [Theory]
+    [InlineData ("reset", "direct", "allow")]
+    [InlineData ("reset", "direct", "veto")]
+    [InlineData ("reset", "direct", "throw")]
+    [InlineData ("reset", "end", "allow")]
+    [InlineData ("reset", "end", "veto")]
+    [InlineData ("reset", "end", "throw")]
+    [InlineData ("reset", "dispose", "allow")]
+    [InlineData ("reset", "dispose", "veto")]
+    [InlineData ("reset", "dispose", "throw")]
+    [InlineData ("dispose", "direct", "allow")]
+    [InlineData ("dispose", "direct", "veto")]
+    [InlineData ("dispose", "direct", "throw")]
+    [InlineData ("dispose", "end", "allow")]
+    [InlineData ("dispose", "end", "veto")]
+    [InlineData ("dispose", "end", "throw")]
+    [InlineData ("dispose", "dispose", "allow")]
+    [InlineData ("dispose", "dispose", "veto")]
+    [InlineData ("dispose", "dispose", "throw")]
+    public void TeardownDuringStop_CompletesSessionOnce (string trigger, string context, string outcome)
+    {
+        using IApplication app = Application.Create ().Init (DriverRegistry.Names.ANSI);
+        using Runnable runnable = new ();
+        SessionToken token = app.Begin (runnable)!;
+        InvalidOperationException failure = new ("Stop failed");
+        Action teardown = trigger == "reset" ? () => app.ResetState () : app.Dispose;
+        int changing = 0;
+        int runningChanged = 0;
+        int modalChanged = 0;
+        int ended = 0;
+
+        // Debug Dispose requires all application event handlers to be removed before reset.
+        bool observeEnd = trigger == "reset" && context != "dispose";
+
+        if (observeEnd)
+        {
+            app.SessionEnded += (_, args) =>
+                                {
+                                    Assert.Same (token, args.State);
+                                    Assert.Null (token.Runnable);
+                                    ended++;
+                                };
+        }
+
+        runnable.IsRunningChanging += (_, args) =>
+                                      {
+                                          changing++;
+
+                                          if (context != "direct")
+                                          {
+                                              teardown ();
+                                          }
+
+                                          args.Cancel = outcome == "veto";
+
+                                          if (outcome == "throw")
+                                          {
+                                              throw failure;
+                                          }
+                                      };
+        runnable.IsRunningChanged += (_, _) => runningChanged++;
+        runnable.IsModalChanged += (_, _) => modalChanged++;
+        Action stop = context switch
+        {
+            "end" => () => app.End (token),
+            "dispose" => app.Dispose,
+            _ => teardown
+        };
+
+        Assert.Same (outcome == "throw" ? failure : null, Record.Exception (stop));
+        Assert.Equal (1, changing);
+        Assert.Equal (1, runningChanged);
+        Assert.Equal (1, modalChanged);
+        Assert.Equal (observeEnd ? 1 : 0, ended);
+        Assert.False (runnable.IsRunning);
+        Assert.False (runnable.IsModal);
+        Assert.Null (token.Runnable);
+        Assert.Null (app.TopRunnable);
+        Assert.False (app.Initialized);
+        Assert.Null (app.Driver);
+    }
+
+    // Codex - GPT-6
+    [Theory]
+    [InlineData ("changing")]
+    [InlineData ("changed")]
+    [InlineData ("modal")]
+    public void Teardown_WithFailingNotification_ReleasesEverySession (string notification)
+    {
+        using IApplication app = Application.Create ().Init (DriverRegistry.Names.ANSI);
+        using Runnable outer = new ();
+        using Runnable inner = new ();
+        SessionToken outerToken = app.Begin (outer)!;
+        SessionToken innerToken = app.Begin (inner)!;
+        InvalidOperationException failure = new ("Session notification failed");
+
+        switch (notification)
+        {
+            case "changing":
+                outer.IsRunningChanging += (_, _) => throw failure;
+
+                break;
+            case "changed":
+                outer.IsRunningChanged += (_, _) => throw failure;
+
+                break;
+            case "modal":
+                inner.IsModalChanged += (_, _) => throw failure;
+
+                break;
+        }
+
+        // A later failure must not mask the first one.
+        app.InitializedChanged += (_, _) => throw new InvalidOperationException ("Shutdown notification failed");
+        Assert.Same (failure, Record.Exception (app.Dispose));
+        Assert.False (app.Initialized);
+        Assert.Null (app.MainThreadId);
+        Assert.Null (app.Driver);
+        Assert.Empty (app.SessionStack!);
+        Assert.Null (outerToken.Runnable);
+        Assert.Null (innerToken.Runnable);
+        Assert.False (outer.IsRunning);
+        Assert.False (inner.IsRunning);
+        app.Dispose ();
+    }
+
+    // Codex - GPT-6
+    [Fact]
+    public void ConcurrentDispose_WaitsForActiveTeardown ()
+    {
+        using IApplication app = Application.Create ().Init (DriverRegistry.Names.ANSI);
+        using Runnable runnable = new ();
+        SessionToken token = app.Begin (runnable)!;
+        using ManualResetEventSlim entered = new ();
+        using ManualResetEventSlim finish = new ();
+        using ManualResetEventSlim secondStarted = new ();
+        TimeSpan timeout = TimeSpan.FromSeconds (10);
+        CancellationToken cancellation = TestContext.Current.CancellationToken;
+        Exception? firstFailure = null;
+        Exception? secondFailure = null;
+        runnable.IsRunningChanging += (_, _) =>
+                                      {
+                                          entered.Set ();
+                                          Assert.True (finish.Wait (timeout, cancellation));
+                                      };
+        Thread first = new (() => firstFailure = Record.Exception (app.Dispose)) { IsBackground = true };
+        Thread second = new (() => secondFailure = Record.Exception (DisposeAgain)) { IsBackground = true };
+        first.Start ();
+
+        try
+        {
+            Assert.True (entered.Wait (timeout, cancellation));
+            second.Start ();
+            Assert.True (secondStarted.Wait (timeout, cancellation));
+
+            // Give the second caller a chance to return prematurely while teardown is blocked.
+            Assert.False (second.Join (TimeSpan.FromMilliseconds (100)));
+            Assert.True (app.Initialized);
+            Assert.NotNull (app.Driver);
+        }
+        finally
+        {
+            finish.Set ();
+        }
+
+        Assert.True (first.Join (timeout));
+        Assert.True (second.Join (timeout));
+        Assert.Null (firstFailure);
+        Assert.Null (secondFailure);
+
+        return;
+
+        void DisposeAgain ()
+        {
+            secondStarted.Set ();
+            app.Dispose ();
+            Assert.False (app.Initialized);
+            Assert.Null (app.Driver);
+            Assert.Null (token.Runnable);
+        }
+    }
+
+    // Codex - GPT-6
+    [Theory]
+    [InlineData ("iteration")]
+    [InlineData ("sessionBegun")]
+    public void ConcurrentDispose_FromCallbackDuringWorkerDispose_DoesNotDeadlock (string callback)
+    {
+        // Keep both potentially blocked calls off the test thread so a regression fails within the join timeout.
+        Assert.Null (OnWorker (RunOnUiThread));
+
+        return;
+
+        void RunOnUiThread ()
+        {
+            using IApplication app = Application.Create ().Init (DriverRegistry.Names.ANSI);
+            using Runnable runnable = new ();
+            ApplicationImpl impl = (ApplicationImpl)app;
+            Exception? workerFailure = null;
+            Thread worker = new (() => workerFailure = Record.Exception (app.Dispose)) { IsBackground = true };
+
+            if (callback == "sessionBegun")
+            {
+                app.SessionBegun += OnSessionBegun;
+            }
+
+            SessionToken? token = app.Begin (runnable);
+            Assert.Equal (callback == "sessionBegun", token is null);
+
+            if (callback == "iteration")
+            {
+                app.AddTimeout (TimeSpan.Zero, DisposeInCallback);
+                impl.Coordinator!.RunIteration ();
+            }
+
+            Assert.True (worker.Join (TimeSpan.FromSeconds (5)), "Worker Dispose did not complete.");
+            Assert.Null (workerFailure);
+            Assert.False (app.Initialized);
+            Assert.Null (app.Driver);
+            Assert.False (runnable.IsRunning);
+
+            return;
+
+            void OnSessionBegun (object? sender, SessionTokenEventArgs args)
+            {
+                app.SessionBegun -= OnSessionBegun;
+                DisposeInCallback ();
+            }
+
+            bool DisposeInCallback ()
+            {
+                Assert.True (impl.CanPumpPostedWork);
+                worker.Start ();
+
+                // StopDispatching publishes shutdown before the worker needs the lock held by this callback.
+                Assert.True (SpinWait.SpinUntil (() => !impl.CanPumpPostedWork, TimeSpan.FromSeconds (5)));
+                app.Dispose ();
+                Assert.True (app.Initialized);
+
+                return false;
+            }
+        }
+    }
+
+    // Codex - GPT-6
+    [Fact]
+    public void EndAfterReinitialization_DoesNotCancelNewDispatch ()
+    {
+        using IApplication app = Application.Create ().Init (DriverRegistry.Names.ANSI);
+        using Runnable runnable = new ();
+        using Runnable next = new ();
+        SessionToken owner = app.Begin (runnable)!;
+        Task? pending = null;
+        var executed = false;
+        runnable.IsRunningChanging += (_, args) =>
+                                      {
+                                          app.ResetState ();
+                                          app.Init (DriverRegistry.Names.ANSI);
+                                          Assert.Null (OnWorker (() => pending = app.InvokeAsync (() => executed = true)));
+                                          args.Cancel = true;
+                                      };
+
+        app.End (owner);
+
+        Assert.Null (owner.Runnable);
+        Assert.False (pending!.IsCompleted);
+
+        SessionToken nextToken = app.Begin (next)!;
+
+        try
+        {
+            ((ApplicationImpl)app).DrainDispatches ();
+            Assert.True (pending.IsCompletedSuccessfully);
+            Assert.True (executed);
+        }
+        finally
+        {
+            app.End (nextToken);
+        }
+    }
+
+    // Codex - GPT-6
+    [Theory]
+    [InlineData ("dispose")]
+    [InlineData ("reset")]
+    [InlineData ("end")]
+    public void Begin_AbortedInSessionBegun_EndsTokenWithoutStopNotifications (string operation)
+    {
+        using IApplication app = Application.Create ().Init (DriverRegistry.Names.ANSI);
+        using Runnable runnable = new ();
+        SessionToken? begun = null;
+        Task? pending = null;
+        int ended = 0;
+        List<bool> changing = [];
+        runnable.IsRunningChanging += (_, args) =>
+                                      {
+                                          changing.Add (args.NewValue);
+                                          args.Cancel = !args.NewValue;
+                                      };
+        runnable.IsRunningChanged += (_, _) => Assert.Fail ("Running state never changed.");
+        runnable.IsModalChanged += (_, _) => Assert.Fail ("Modal state never changed.");
+        app.SessionBegun += Abort;
+
+        if (operation != "dispose")
+        {
+            app.SessionEnded += OnEnded;
+        }
+
+        Assert.Null (app.Begin (runnable));
+        app.SessionEnded -= OnEnded;
+        Assert.NotNull (begun);
+        Assert.Null (begun.Runnable);
+        Assert.True (begun.IsDispatchClosed);
+        Assert.True (pending!.IsCanceled);
+        Assert.Empty (app.SessionStack!);
+        Assert.Null (app.TopRunnable);
+        Assert.Equal ([true], changing);
+        Assert.Equal (operation == "dispose" ? 0 : 1, ended);
+
+        return;
+
+        void Abort (object? sender, SessionTokenEventArgs args)
+        {
+            app.SessionBegun -= Abort;
+            begun = args.State;
+            pending = app.InvokeAsync (begun, () => Assert.Fail ("Aborted session ran queued work."));
+
+            switch (operation)
+            {
+                case "dispose":
+                    app.Dispose ();
+
+                    return;
+                case "reset":
+                    app.ResetState ();
+
+                    return;
+                default:
+                    app.End (begun);
+
+                    return;
+            }
+        }
+
+        void OnEnded (object? sender, SessionTokenEventArgs args)
+        {
+            Assert.Same (begun, args.State);
+            Assert.Null (args.State.Runnable);
+            ended++;
+        }
+    }
+
+    private static Exception? OnWorker (Action action)
+    {
+        Exception? error = null;
+        Thread worker = new (() => error = Record.Exception (action)) { IsBackground = true };
+        worker.Start ();
+        Assert.True (worker.Join (TimeSpan.FromSeconds (10)), "Worker failed to finish.");
+
+        return error;
+    }
 }

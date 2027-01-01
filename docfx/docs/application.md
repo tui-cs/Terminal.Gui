@@ -287,37 +287,40 @@ All events follow Terminal.Gui's Cancellable Work Pattern:
 
 | Event | Cancellable | When | Use Case |
 |-------|-------------|------|----------|
-| <xref:Terminal.Gui.App.IRunnable.IsRunningChanging> | ✓ | Before add/remove from stack | Extract result, prevent close |
+| <xref:Terminal.Gui.App.IRunnable.IsRunningChanging> | Except during shutdown | Before add/remove from stack | Extract result, prevent close |
 | <xref:Terminal.Gui.App.IRunnable.IsRunningChanged> | ✗ | After stack change | Post-start/stop cleanup |
 | `IsModalChanged` | ✗ | After modal state change | Update UI after focus change |
 
-**Example - Result Extraction:**
+To prevent an ordinary stop, cancel `IsRunningChanging`. Both `Dispose` and `ResetState` force the session to stop even if the handler cancels.
+
+**Example - Result Extraction**
+
+To capture the result before the views are disposed, read it in `OnIsRunningChanging`. During shutdown, a nested `Run` or `MessageBox.Query` in this handler returns `null` immediately. Save any required changes before starting shutdown.
 
 ```csharp
 protected override bool OnIsRunningChanging (bool oldValue, bool newValue)
 {
-    if (!newValue)  // Stopping
+    if (newValue)
     {
-        // Extract result before views are disposed
-        Result = _colorPicker.SelectedColor;
-        
-        // Optionally cancel stop (e.g., unsaved changes)
-        if (HasUnsavedChanges ())
-        {
-            int? response = MessageBox.Query ("Save?", "Save changes?", Strings.btnNo, Strings.btnYes);
-            
-            if (response is null or 0)
-            {
-                return true;  // Cancel stop
-            }
-
-            if (response == 1)
-            {
-                Save ();
-            }
-        }
+        return base.OnIsRunningChanging (oldValue, newValue);
     }
-    
+
+    Result = _colorPicker.Value;
+
+    if (!HasUnsavedChanges ())
+    {
+        return base.OnIsRunningChanging (oldValue, newValue);
+    }
+
+    int? response = MessageBox.Query (App!, "Save?", "Save changes?", "Cancel", "Save");
+
+    if (response is null or 0)
+    {
+        return true;
+    }
+
+    Save ();
+
     return base.OnIsRunningChanging (oldValue, newValue);
 }
 ```

@@ -214,7 +214,7 @@ internal class ApplicationMouse : IMouse, IDisposable
             if (mouseEvent.IsPressed
                 && App?.Popovers?.GetActivePopover () is { Visible: true } visiblePopover and View popoverView
                 && !View.IsInHierarchy (popoverView, deepestViewUnderMouse, true)
-                && !IsGrabbedByViewInHierarchy (popoverView))
+                && !IsGrabbedByViewInHierarchy (popoverView, _mouseGrabViewRef))
             {
                 Trace.Mouse ("app", mouseEvent.Flags, mouseEvent.ScreenPosition, "Popovers", "Hide Visible Popover");
 
@@ -465,8 +465,8 @@ internal class ApplicationMouse : IMouse, IDisposable
     ///     Returns <see langword="true"/> when the mouse is currently grabbed by a view
     ///     that belongs to <paramref name="hierarchyRoot"/>'s view hierarchy.
     /// </summary>
-    private bool IsGrabbedByViewInHierarchy (View hierarchyRoot) =>
-        _mouseGrabViewRef?.TryGetTarget (out View? grabbed) is true && View.IsInHierarchy (hierarchyRoot, grabbed, true);
+    private static bool IsGrabbedByViewInHierarchy (View hierarchyRoot, WeakReference<View>? grab) =>
+        grab?.TryGetTarget (out View? grabbed) is true && View.IsInHierarchy (hierarchyRoot, grabbed, true);
 
     /// <summary>
     ///     Force-releases the mouse grab, stops hold repetition, and clears hover and popover press state so no view is
@@ -528,19 +528,71 @@ internal class ApplicationMouse : IMouse, IDisposable
 
     private WeakReference<View>? _mouseGrabViewRef;
 
-    /// <inheritdoc/>
-    public bool IsGrabbed (View? view)
+    internal Action CaptureUngrabMouse (View? endingView)
     {
-        if (view is null || _mouseGrabViewRef is null)
+        WeakReference<View>? grab = Volatile.Read (ref _mouseGrabViewRef);
+
+        return () => UngrabMouseForEndedSession (endingView, grab);
+    }
+
+    // Keep replacement grabs, except those acquired inside the ending hierarchy while End was in progress.
+    // A restarted runnable can already own a new grab in that same hierarchy.
+    internal void UngrabMouseForEndedSession (View? endingView, WeakReference<View>? originalGrab = null)
+    {
+        WeakReference<View>? grab = Volatile.Read (ref _mouseGrabViewRef);
+
+        if (ReferenceEquals (grab, originalGrab))
         {
-            return false;
+            UngrabMouse (grab);
+
+            return;
         }
 
-        return _mouseGrabViewRef.TryGetTarget (out View? grabbed) && ReferenceEquals (grabbed, view);
+        if (endingView is not IRunnable { IsRunning: false })
+        {
+            return;
+        }
+
+        UngrabMouseInHierarchy (endingView, grab);
+    }
+
+    internal void UngrabMouseInHierarchy (View root) => UngrabMouseInHierarchy (root, Volatile.Read (ref _mouseGrabViewRef));
+
+    private void UngrabMouseInHierarchy (View root, WeakReference<View>? grab)
+    {
+        if (grab?.TryGetTarget (out View? grabbed) is not true)
+        {
+            return;
+        }
+
+        // A nested, running session owns its own input even if it is a SubView of the ending session.
+        for (View? view = grabbed; view is not null; view = (view as AdornmentView)?.Adornment?.Parent ?? view.SuperView)
+        {
+            if (view is IRunnable { IsRunning: true })
+            {
+                return;
+            }
+
+            if (view != root)
+            {
+                continue;
+            }
+
+            UngrabMouse (grab);
+
+            return;
+        }
     }
 
     /// <inheritdoc/>
-    public bool IsGrabbed () => _mouseGrabViewRef is { } && _mouseGrabViewRef.TryGetTarget (out _);
+    public bool IsGrabbed (View? view)
+    {
+        return view is not null && Volatile.Read (ref _mouseGrabViewRef)?.TryGetTarget (out View? grabbed) is true
+               && ReferenceEquals (grabbed, view);
+    }
+
+    /// <inheritdoc/>
+    public bool IsGrabbed () => Volatile.Read (ref _mouseGrabViewRef)?.TryGetTarget (out _) is true;
 
     /// <inheritdoc/>
     public event EventHandler<GrabMouseEventArgs>? GrabbingMouse;
@@ -590,14 +642,15 @@ internal class ApplicationMouse : IMouse, IDisposable
         }
 
         // _mouseGrabViewRef is only set if the application is initialized.
-        _mouseGrabViewRef = new WeakReference<View> (view);
+        Volatile.Write (ref _mouseGrabViewRef, new WeakReference<View> (view));
     }
 
     /// <inheritdoc/>
-    public void UngrabMouse ()
+    public void UngrabMouse () => UngrabMouse (Volatile.Read (ref _mouseGrabViewRef));
+
+    private void UngrabMouse (WeakReference<View>? grab)
     {
-        WeakReference<View>? grab = _mouseGrabViewRef;
-        if (grab is null || !grab.TryGetTarget (out View? grabbedView))
+        if (grab is null || !ReferenceEquals (_mouseGrabViewRef, grab) || !grab.TryGetTarget (out View? grabbedView))
         {
             return;
         }
@@ -610,12 +663,11 @@ internal class ApplicationMouse : IMouse, IDisposable
         }
 
         // A callback can release this grab or replace it, even with a new grab on the same view.
-        if (!ReferenceEquals (_mouseGrabViewRef, grab))
+        if (!ReferenceEquals (Interlocked.CompareExchange (ref _mouseGrabViewRef, null, grab), grab))
         {
             return;
         }
 
-        _mouseGrabViewRef = null;
         RaiseUnGrabbedMouseEvent (grabbedView);
 
         // After ungrabbing, immediately update enter/leave state for views under the current mouse position
