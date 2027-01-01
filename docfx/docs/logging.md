@@ -266,7 +266,7 @@ using (Trace.PushScope (TraceCategory.Command | TraceCategory.Keyboard))
 // Previous tracing state restored
 ```
 
-When tracing is enabled, output automatically goes to `Logging.Trace` via the `LoggingBackend`. If no backend has been set and any category is enabled, `LoggingBackend` is automatically activated.
+When tracing is enabled, output automatically goes to `Logging.Trace` via the `LoggingBackend`. `LoggingBackend` is used whenever any category is enabled and no backend has been set, no matter whether the category was enabled in code, from configuration, or by another async flow. To discard entries while categories are enabled, set `Trace.Backend` to a `NullBackend`; a backend that has been set is never replaced.
 
 **Via configuration:**
 
@@ -319,7 +319,7 @@ Available backends:
 | Backend | Description |
 |---------|-------------|
 | `NullBackend` | No-op (default when no categories are enabled) |
-| `LoggingBackend` | Forwards to `Logging.Trace()` with category-specific formatting |
+| `LoggingBackend` | Default when any category is enabled. Forwards to `Logging.Trace()` with category-specific formatting |
 | `ListBackend` | Captures entries to a list for programmatic inspection in tests |
 
 ### Testing with Tracing
