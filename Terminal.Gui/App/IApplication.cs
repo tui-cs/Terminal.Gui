@@ -13,10 +13,11 @@ namespace Terminal.Gui.App;
 ///         Call <see cref="IDisposable.Dispose"/> or use a using statement to properly clean up resources.
 ///     </para>
 ///     <para>
-///         In the built-in application, a concurrent <see cref="IDisposable.Dispose"/> waits for teardown.
-///         A recursive call on the disposing thread returns immediately. So does a call made while holding
-///         the render gate (including a main loop callback), session lock or dispatch lock needed by teardown.
-///         The original caller completes cleanup and rethrows the first failure.
+///         In the built-in application, a concurrent <see cref="IDisposable.Dispose"/> normally waits
+///         for the disposing thread to finish. Calls on that thread, from a main loop callback (such as an
+///         input handler, timeout, queued Invoke or drawing callback), or from a <see cref="SessionBegun"/>
+///         handler return immediately. This lets the callback finish so the disposing thread can complete
+///         cleanup and rethrow the first failure.
 ///     </para>
 /// </remarks>
 public interface IApplication : IDisposable
