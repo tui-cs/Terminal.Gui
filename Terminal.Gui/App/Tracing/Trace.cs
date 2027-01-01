@@ -49,20 +49,28 @@ public static class Trace
             {
                 _asyncLocalScopeCategories.Value = value;
             }
-
-            EnsureBackendIfEnabled ();
         }
     }
 
     /// <summary>
-    ///     Gets or sets the trace backend for the current async context. Default is <see cref="NullBackend"/>.
-    ///     Each async flow (test, thread) has its own backend instance.
+    ///     Gets or sets the trace backend for the current async context. Setting it affects only the current async flow.
     /// </summary>
     /// <remarks>
-    ///     When any trace category is enabled and no backend has been explicitly set,
-    ///     <see cref="LoggingBackend"/> is automatically used.
+    ///     <para>
+    ///         If no backend has been set, this property returns a <see cref="LoggingBackend"/> while any category in
+    ///         <see cref="EnabledCategories"/> is enabled, and a <see cref="NullBackend"/> otherwise. It does not matter how
+    ///         the category was enabled: in code, from configuration, or by another async flow.
+    ///     </para>
+    ///     <para>
+    ///         A backend that has been set is always used. To discard trace entries while categories are enabled, set a
+    ///         <see cref="NullBackend"/>.
+    ///     </para>
     /// </remarks>
-    public static ITraceBackend Backend { get => _asyncLocalBackend.Value ?? _nullBackend; set => _asyncLocalBackend.Value = value; }
+    public static ITraceBackend Backend
+    {
+        get => _asyncLocalBackend.Value ?? (EnabledCategories == TraceCategory.None ? _nullBackend : _loggingBackend);
+        set => _asyncLocalBackend.Value = value;
+    }
 
     /// <summary>
     ///     Gets the async-local backend value (for TraceScope internal use).
@@ -82,22 +90,7 @@ public static class Trace
     /// <summary>
     ///     Sets the categories of the current scope (for TraceScope internal use).
     /// </summary>
-    internal static void SetScopeCategories (TraceCategory? categories)
-    {
-        _asyncLocalScopeCategories.Value = categories;
-        EnsureBackendIfEnabled ();
-    }
-
-    private static void EnsureBackendIfEnabled ()
-    {
-        // Auto-switch to LoggingBackend if:
-        // 1. Any category is enabled, AND
-        // 2. No backend has been set (null) OR the backend is NullBackend
-        if (EnabledCategories != TraceCategory.None && (_asyncLocalBackend.Value is null || _asyncLocalBackend.Value is NullBackend))
-        {
-            _asyncLocalBackend.Value = _loggingBackend;
-        }
-    }
+    internal static void SetScopeCategories (TraceCategory? categories) => _asyncLocalScopeCategories.Value = categories;
 
     /// <summary>
     ///     Pushes a trace scope that enables the specified categories and optionally sets a backend.
@@ -105,7 +98,7 @@ public static class Trace
     ///     This is thread-safe and works correctly with parallel tests.
     /// </summary>
     /// <param name="categories">The trace categories to enable.</param>
-    /// <param name="backend">Optional backend to use. If null, uses default backend selection.</param>
+    /// <param name="backend">Optional backend to use. If null, the scope uses the current <see cref="Backend"/>.</param>
     /// <returns>An <see cref="IDisposable"/> scope that restores previous tracing state.</returns>
     /// <example>
     ///     <code>

@@ -13,7 +13,7 @@ internal sealed class TraceScope : IDisposable
     ///     Initializes a new instance of the <see cref="TraceScope"/> class.
     /// </summary>
     /// <param name="categories">The trace categories to enable in this scope.</param>
-    /// <param name="backend">Optional backend to use. If null, uses default backend selection.</param>
+    /// <param name="backend">Optional backend to use. If null, the scope uses the current <see cref="Trace.Backend"/>.</param>
     public TraceScope (TraceCategory categories, ITraceBackend? backend)
     {
         _previousCategories = Trace.GetScopeCategories ();
