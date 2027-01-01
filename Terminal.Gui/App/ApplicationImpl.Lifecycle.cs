@@ -172,7 +172,7 @@ internal partial class ApplicationImpl
             // Stop needs the render gate. Begin raises SessionBegun under the session lock,
             // and dispatch checks can read custom IRunnable state under the dispatch lock.
             // Waiting while holding any of these locks can block the disposing thread.
-            if (Coordinator is IInlineRenderCoordinator { IsRenderGateHeldByCurrentThread: true }
+            if (Coordinator is IRenderGateOwner { IsRenderGateHeldByCurrentThread: true }
                 || _sessionStackLock.IsHeldByCurrentThread || _dispatchLock.IsHeldByCurrentThread)
             {
                 Logging.Debug ("Concurrent Dispose returned because the caller holds a lock needed by teardown.");

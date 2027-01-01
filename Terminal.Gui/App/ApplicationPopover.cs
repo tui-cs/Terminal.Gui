@@ -7,6 +7,10 @@ namespace Terminal.Gui.App;
 ///     Helper class for support of <see cref="IPopoverView"/> views for <see cref="IApplication"/>. Held by
 ///     <see cref="IApplication.Popovers"/>
 /// </summary>
+/// <remarks>
+///     Popover operations are single-threaded. The UI thread manages popovers during normal operation
+///     and the disposing thread takes over during teardown.
+/// </remarks>
 public sealed class ApplicationPopover : IDisposable
 {
     /// <summary>
@@ -16,7 +20,9 @@ public sealed class ApplicationPopover : IDisposable
 
     private readonly List<IPopoverView> _popovers = [];
 
-    // Each Show publishes a new identity, even when it reuses the same view.
+    // Each Show publishes a new identity, even when it reuses the same view. Volatile and
+    // CompareExchange let End capture and clear only that presentation across callbacks.
+    // They do not synchronize registration, dismissal or other view operations.
     private PopoverPresentation? _activePopover;
     private readonly Stack<PopoverPresentation> _dismissing = new ();
     private IPopoverView? _pendingShow;
