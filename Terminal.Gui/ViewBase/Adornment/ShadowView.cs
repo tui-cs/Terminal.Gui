@@ -69,8 +69,8 @@ internal class ShadowView : View
         }
     }
 
-    // What a transparent shadow found in each cell, and what it drew there. Used to darken a cell only once.
-    private readonly Dictionary<Point, (Attribute Original, Attribute Darkened)> _darkenedCells = [];
+    // The attribute that a transparent shadow drew in each cell. Used to darken a cell only once.
+    private readonly Dictionary<Point, Attribute> _darkenedCells = [];
     private Rectangle _darkenedScreen;
 
     private void ForgetDarkenedCellsIfMoved ()
@@ -209,8 +209,8 @@ internal class ShadowView : View
         }
 
         // A partial redraw may draw the shadow again without first redrawing the cells under it. If a cell still has the
-        // attribute this shadow drew, start from the original one; otherwise the shadow gets darker on every redraw.
-        if (_darkenedCells.TryGetValue (location, out (Attribute Original, Attribute Darkened) cell) && cell.Darkened == attr)
+        // attribute this shadow drew, keep it; otherwise the shadow gets darker on every redraw.
+        if (_darkenedCells.TryGetValue (location, out Attribute drawn) && drawn == attr)
         {
             return attr;
         }
@@ -222,7 +222,7 @@ internal class ShadowView : View
         Color dimmedForeground = attr.Foreground.GetDimmerColor ().EnsureContrastAgainst (dimmedBackground);
 
         Attribute darkened = new (dimmedForeground, dimmedBackground, attr.Style);
-        _darkenedCells [location] = (attr, darkened);
+        _darkenedCells [location] = darkened;
 
         return darkened;
     }

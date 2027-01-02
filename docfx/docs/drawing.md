@@ -73,7 +73,7 @@ When `View.Draw()` is called on a view that has <xref:Terminal.Gui.ViewBase.View
 The static `View.Draw(views, force)` method orchestrates drawing a set of peer views (views sharing the same SuperView):
 
 1. Each peer view's `Draw()` is called in order.
-2. After all peers complete, `MarginView.DrawMargins()` performs a **second pass** that draws transparent margins (shadows). This ensures shadows render on top of all other content. The cached clip from step 9 above is restored for each margin so the shadow draws into the correct region.
+2. After all peers complete, `MarginView.DrawMargins()` performs a **second pass** that draws transparent margins (shadows). This ensures shadows render on top of all other content. The cached clip from step 9 above is restored for each margin so the shadow draws into the correct region. A partial redraw can draw a transparent shadow again without first redrawing the cells under it, so the shadow darkens each cell only once until that cell is redrawn.
 3. `NeedsDraw` flags are cleared on all peers.
 
 ### Declaring that Drawing is Needed
