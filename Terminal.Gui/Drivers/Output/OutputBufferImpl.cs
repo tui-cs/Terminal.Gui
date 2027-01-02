@@ -31,6 +31,58 @@ public class OutputBufferImpl : IOutputBuffer
     /// </summary>
     private Dictionary<Point, string>? _autoUrlMap;
 
+    // The shadows drawn in each cell since anything else painted it.
+    private readonly Dictionary<Point, List<object>> _shadowedCells = [];
+
+    /// <summary>
+    ///     Gets or sets the identity of the shadow that is being drawn, or <see langword="null"/> if what is being drawn is
+    ///     not a shadow. Painting a cell with anything but a shadow makes the buffer forget the shadows drawn in that cell.
+    /// </summary>
+    internal object? CurrentShadow { get; set; }
+
+    /// <summary>
+    ///     Gets whether the cell still shows <paramref name="shadow"/>, so that a partial redraw does not apply it again.
+    /// </summary>
+    /// <param name="col">The column.</param>
+    /// <param name="row">The row.</param>
+    /// <param name="shadow">The identity of the shadow, as set in <see cref="CurrentShadow"/> when it was drawn.</param>
+    /// <returns><see langword="true"/> if only shadows were drawn in the cell since <paramref name="shadow"/> was.</returns>
+    internal bool IsShadowedBy (int col, int row, object shadow)
+    {
+        lock (_contentsLock)
+        {
+            return _shadowedCells.TryGetValue (new Point (col, row), out List<object>? shadows) && shadows.Contains (shadow);
+        }
+    }
+
+    /// <summary>
+    ///     INTERNAL: Records that a cell was painted, by <see cref="CurrentShadow"/> or by anything else.
+    /// </summary>
+    /// <param name="col">The column.</param>
+    /// <param name="row">The row.</param>
+    private void TrackShadow (int col, int row)
+    {
+        Point cell = new (col, row);
+
+        if (CurrentShadow is null)
+        {
+            _shadowedCells.Remove (cell);
+
+            return;
+        }
+
+        if (!_shadowedCells.TryGetValue (cell, out List<object>? shadows))
+        {
+            shadows = [];
+            _shadowedCells [cell] = shadows;
+        }
+
+        if (!shadows.Contains (CurrentShadow))
+        {
+            shadows.Add (CurrentShadow);
+        }
+    }
+
     private int _urlStateVersion;
 
     /// <summary>
@@ -437,6 +489,7 @@ public class OutputBufferImpl : IOutputBuffer
 
                     Contents [row, col].Grapheme = " ";
                     Contents [row, col].Attribute = transparent;
+                    TrackShadow (col, row);
                     Contents [row, col].IsDirty = false;
                 }
             }
@@ -513,6 +566,7 @@ public class OutputBufferImpl : IOutputBuffer
     private void ClearContentsCore (bool initiallyDirty)
     {
         Contents = new Cell [Rows, Cols];
+        _shadowedCells.Clear ();
 
         // TODO: ClearContents should not clear the clip; it should only clear the contents. Move clearing it elsewhere.
         Clip = new Region (Screen);
@@ -594,6 +648,8 @@ public class OutputBufferImpl : IOutputBuffer
             // Test: AddStr_WideGlyph_Second_Column_Attribute_Set_When_In_Clip
             if (Clip.Contains (Col, Row))
             {
+                TrackShadow (Col, Row);
+
                 // Mark dirty only if the attribute is actually changing, to avoid
                 // invalidating overlapped content unnecessarily (see #4258).
                 if (Contents [Row, Col].Attribute != CurrentAttribute)
@@ -644,6 +700,7 @@ public class OutputBufferImpl : IOutputBuffer
     {
         Contents! [row, col].Attribute = CurrentAttribute;
         MarkDirty (col, row);
+        TrackShadow (col, row);
 
         // Update the URL map: store CurrentUrl, or clear any stale entry so cells
         // overdrawn by non-link content are not wrapped in OSC 8 sequences.
