@@ -27,7 +27,7 @@ The repository uses multiple GitHub Actions workflows. What runs and when:
 - **Process**:
 1. Each OS checks out code, restores, and builds locally
 2. **Performance optimizations**:
-   - Disables Windows Defender on Windows runners (significant speedup)
+   - Disables Windows Defender on Windows runners (significant speedup; an error here does not stop the tests)
 3. Runs three test jobs:
    - **Non-parallel UnitTests.Legacy**: `Tests/UnitTests.Legacy` with diagnostic output
    - **Non-parallel UnitTests.NonParallelizable**: `Tests/UnitTests.NonParallelizable` with diagnostic output
@@ -44,7 +44,7 @@ The repository uses multiple GitHub Actions workflows. What runs and when:
 - **Process**:
 1. Each OS checks out code, restores, and builds locally
 2. **Performance optimizations**:
-   - Disables Windows Defender on Windows runners
+   - Disables Windows Defender on Windows runners (an error here does not stop the tests)
 3. Runs IntegrationTests with diagnostic output
 4. Uploads logs per-OS
 

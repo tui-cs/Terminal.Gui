@@ -39,8 +39,10 @@ jobs:
       - name: Build
         run: dotnet build --no-restore
 
+      # The exclusions only make the run faster, so a Defender error must not stop the tests.
       - name: Disable Windows Defender (Windows only)
         if: runner.os == 'Windows'
+        continue-on-error: true
         shell: powershell
         run: |
           Add-MpPreference -ExclusionPath "${{ github.workspace }}"
