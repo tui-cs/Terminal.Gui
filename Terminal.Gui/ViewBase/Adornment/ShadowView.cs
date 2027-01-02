@@ -32,6 +32,8 @@ internal class ShadowView : View
                 break;
 
             case ShadowStyles.Transparent:
+                ForgetDarkenedCellsIfMoved ();
+
                 if (Orientation == Orientation.Vertical)
                 {
                     DrawVerticalShadowTransparent (Viewport);
@@ -65,6 +67,23 @@ internal class ShadowView : View
 
             ViewportSettings |= ViewportSettingsFlags.TransparentMouse;
         }
+    }
+
+    // What a transparent shadow found in each cell, and what it drew there. Used to darken a cell only once.
+    private readonly Dictionary<Point, (Attribute Original, Attribute Darkened)> _darkenedCells = [];
+    private Rectangle _darkenedScreen;
+
+    private void ForgetDarkenedCellsIfMoved ()
+    {
+        Rectangle screen = ViewportToScreen (Viewport);
+
+        if (screen == _darkenedScreen)
+        {
+            return;
+        }
+
+        _darkenedScreen = screen;
+        _darkenedCells.Clear ();
     }
 
     private void DrawHorizontalShadowOpaque (Rectangle rectangle)
@@ -189,12 +208,22 @@ internal class ShadowView : View
             return new Attribute (Color.Black, attr.Background, attr.Style);
         }
 
+        // A partial redraw may draw the shadow again without first redrawing the cells under it. If a cell still has the
+        // attribute this shadow drew, start from the original one; otherwise the shadow gets darker on every redraw.
+        if (_darkenedCells.TryGetValue (location, out (Attribute Original, Attribute Darkened) cell) && cell.Darkened == attr)
+        {
+            return attr;
+        }
+
         // Dim independently, then rescue the foreground so covered text stays
         // readable at WCAG 4.5:1. GetDimmerColor stays monotonic. Glyphs are
         // still copied from ScreenContents. Only the attribute is adjusted.
         Color dimmedBackground = attr.Background.GetDimmerColor (0.9);
         Color dimmedForeground = attr.Foreground.GetDimmerColor ().EnsureContrastAgainst (dimmedBackground);
 
-        return new Attribute (dimmedForeground, dimmedBackground, attr.Style);
+        Attribute darkened = new (dimmedForeground, dimmedBackground, attr.Style);
+        _darkenedCells [location] = (attr, darkened);
+
+        return darkened;
     }
 }
