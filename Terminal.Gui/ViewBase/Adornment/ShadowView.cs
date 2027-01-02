@@ -17,6 +17,26 @@ internal class ShadowView : View
     /// <inheritdoc/>
     protected override bool OnDrawingContent (DrawContext? context)
     {
+        OutputBufferImpl? buffer = Driver?.GetOutputBuffer () as OutputBufferImpl;
+        buffer?.CurrentShadow = _shadowId;
+
+        try
+        {
+            DrawShadow ();
+        }
+        finally
+        {
+            buffer?.CurrentShadow = null;
+        }
+
+        // Report the drawn region so that Margin's CachedDrawnRegion includes shadow cells.
+        context?.AddDrawnRectangle (ViewportToScreen (Viewport));
+
+        return true;
+    }
+
+    private void DrawShadow ()
+    {
         switch (ShadowStyle)
         {
             case ShadowStyles.Opaque:
@@ -43,11 +63,6 @@ internal class ShadowView : View
 
                 break;
         }
-
-        // Report the drawn region so that Margin's CachedDrawnRegion includes shadow cells.
-        context?.AddDrawnRectangle (ViewportToScreen (Viewport));
-
-        return true;
     }
 
     /// <summary>
@@ -67,22 +82,40 @@ internal class ShadowView : View
         }
     }
 
+    // Identifies this shadow in the output buffer. It is not the view itself, so that the buffer does not keep the view alive.
+    private readonly object _shadowId = new ();
+
+    // A partial redraw may draw the shadow again without first redrawing the cells under it. Applying it again to a cell
+    // that still shows it would make that cell darker on every redraw.
+    private bool IsAlreadyDrawn (Point location) =>
+        Driver?.GetOutputBuffer () is OutputBufferImpl buffer && buffer.IsShadowedBy (location.X, location.Y, _shadowId);
+
+    private void DrawOpaqueGlyph (int col, int row, Rune glyph)
+    {
+        Point location = ViewportToScreen (new Point (col, row));
+
+        if (IsAlreadyDrawn (location))
+        {
+            return;
+        }
+
+        SetAttribute (GetAttributeUnderLocation (location));
+        AddRune (col, row, glyph);
+    }
+
     private void DrawHorizontalShadowOpaque (Rectangle rectangle)
     {
         // Draw the start glyph
-        SetAttribute (GetAttributeUnderLocation (ViewportToScreen (new Point (0, 0))));
-        AddRune (0, 0, Glyphs.ShadowHorizontalStart);
+        DrawOpaqueGlyph (0, 0, Glyphs.ShadowHorizontalStart);
 
         // Fill the rest of the rectangle with the glyph - note we skip the last since vertical will draw it
         for (var i = 1; i < rectangle.Width - 1; i++)
         {
-            SetAttribute (GetAttributeUnderLocation (ViewportToScreen (new Point (i, 0))));
-            AddRune (i, 0, Glyphs.ShadowHorizontal);
+            DrawOpaqueGlyph (i, 0, Glyphs.ShadowHorizontal);
         }
 
         // Last is special
-        SetAttribute (GetAttributeUnderLocation (ViewportToScreen (new Point (rectangle.Width - 1, 0))));
-        AddRune (rectangle.Width - 1, 0, Glyphs.ShadowHorizontalEnd);
+        DrawOpaqueGlyph (rectangle.Width - 1, 0, Glyphs.ShadowHorizontalEnd);
     }
 
     private void DrawHorizontalShadowTransparent ()
@@ -93,15 +126,19 @@ internal class ShadowView : View
         {
             for (int c = Math.Max (0, screen.X + 1); c < screen.X + screen.Width; c++)
             {
-                Driver?.Move (c, r);
-                SetAttribute (GetAttributeUnderLocation (new Point (c, r)));
-
                 if (!(c < ScreenContents?.GetLength (1)) || !(r < ScreenContents?.GetLength (0)))
                 {
                     continue;
                 }
+
                 string grapheme = ScreenContents [r, c].Grapheme;
-                AddStr (grapheme);
+
+                if (!IsAlreadyDrawn (new Point (c, r)))
+                {
+                    Driver?.Move (c, r);
+                    SetAttribute (GetAttributeUnderLocation (new Point (c, r)));
+                    AddStr (grapheme);
+                }
 
                 if (grapheme.GetColumns () > 1)
                 {
@@ -114,14 +151,12 @@ internal class ShadowView : View
     private void DrawVerticalShadowOpaque (Rectangle viewport)
     {
         // Draw the start glyph
-        SetAttribute (GetAttributeUnderLocation (ViewportToScreen (new Point (0, 0))));
-        AddRune (0, 0, Glyphs.ShadowVerticalStart);
+        DrawOpaqueGlyph (0, 0, Glyphs.ShadowVerticalStart);
 
         // Fill the rest of the rectangle with the glyph
         for (var i = 1; i < viewport.Height - 1; i++)
         {
-            SetAttribute (GetAttributeUnderLocation (ViewportToScreen (new Point (0, i))));
-            AddRune (0, i, Glyphs.ShadowVertical);
+            DrawOpaqueGlyph (0, i, Glyphs.ShadowVertical);
         }
     }
 
@@ -134,9 +169,6 @@ internal class ShadowView : View
         {
             for (int c = Math.Max (0, screen.X); c < screen.X + screen.Width; c++)
             {
-                Driver?.Move (c, r);
-                SetAttribute (GetAttributeUnderLocation (new Point (c, r)));
-
                 if (ScreenContents is null
                     || screen.X >= ScreenContents.GetLength (1)
                     || r >= ScreenContents.GetLength (0)
@@ -145,8 +177,15 @@ internal class ShadowView : View
                 {
                     continue;
                 }
+
                 string grapheme = ScreenContents [r, c].Grapheme;
-                AddStr (grapheme);
+
+                if (!IsAlreadyDrawn (new Point (c, r)))
+                {
+                    Driver?.Move (c, r);
+                    SetAttribute (GetAttributeUnderLocation (new Point (c, r)));
+                    AddStr (grapheme);
+                }
 
                 if (grapheme.GetColumns () > 1)
                 {

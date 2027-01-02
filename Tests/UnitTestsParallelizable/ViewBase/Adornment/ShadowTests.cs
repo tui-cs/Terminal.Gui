@@ -807,4 +807,95 @@ public class ShadowTests (ITestOutputHelper output)
 
         view.Dispose ();
     }
+
+    // Claude Code - claude-opus-5-6
+    [Fact]
+    public void TransparentShadow_ViewTextChanges_ShadowDoesNotGetDarker ()
+    {
+        using IApplication app = Application.Create ();
+        app.Init (DriverRegistry.Names.ANSI);
+        app.Driver!.SetScreenSize (20, 8);
+        using Runnable runnable = new ();
+        View view = new () { X = 2, Y = 1, Width = 10, Height = 4, Text = "0", ShadowStyle = ShadowStyles.Transparent };
+        runnable.Add (view);
+        app.Begin (runnable);
+        app.LayoutAndDraw ();
+        Attribute? expected = app.Driver.Contents! [3, 11].Attribute;
+
+        view.Text = "1";
+        app.LayoutAndDraw ();
+
+        Assert.Equal (expected, app.Driver.Contents! [3, 11].Attribute);
+    }
+
+    // Claude Code - claude-opus-5-6
+    [Fact]
+    public void TransparentShadow_PeerMovesElsewhere_ShadowDoesNotGetDarker ()
+    {
+        using IApplication app = Application.Create ();
+        app.Init (DriverRegistry.Names.ANSI);
+        app.Driver!.SetScreenSize (20, 8);
+        using Runnable runnable = new ();
+        View view = new () { X = 2, Y = 1, Width = 10, Height = 4, ShadowStyle = ShadowStyles.Transparent };
+        View peer = new () { X = 0, Y = 6, Width = 2, Height = 1, Text = "p" };
+        runnable.Add (view, peer);
+        app.Begin (runnable);
+        app.LayoutAndDraw ();
+        Attribute? expected = app.Driver.Contents! [3, 11].Attribute;
+
+        peer.Frame = peer.Frame with { X = 1 };
+        app.LayoutAndDraw ();
+
+        Assert.Equal (expected, app.Driver.Contents! [3, 11].Attribute);
+    }
+
+    // Claude Code - claude-opus-5-6
+    [Fact]
+    public void TransparentShadow_CellRepaintedWithShadowColors_IsDarkenedAgain ()
+    {
+        using IApplication app = Application.Create ();
+        app.Init (DriverRegistry.Names.ANSI);
+        app.Driver!.SetScreenSize (20, 8);
+        using Runnable runnable = new ();
+        runnable.SetScheme (new Scheme (new Attribute (Color.White, Color.BrightBlue)));
+        View view = new () { X = 2, Y = 1, Width = 10, Height = 4, ShadowStyle = ShadowStyles.Transparent };
+        runnable.Add (view);
+        app.Begin (runnable);
+        app.LayoutAndDraw ();
+        Attribute shadowed = app.Driver.Contents! [3, 11].Attribute!.Value;
+
+        runnable.SetScheme (new Scheme (shadowed));
+        app.LayoutAndDraw (true);
+
+        Assert.Equal (shadowed, app.Driver.Contents! [3, 15].Attribute);
+        Assert.NotEqual (shadowed, app.Driver.Contents! [3, 11].Attribute);
+    }
+
+    // Claude Code - claude-opus-5-6
+    [Theory]
+    [InlineData (ShadowStyles.Transparent, ShadowStyles.Transparent)]
+    [InlineData (ShadowStyles.Opaque, ShadowStyles.Transparent)]
+    [InlineData (ShadowStyles.Transparent, ShadowStyles.Opaque)]
+    public void OverlappingShadows_PartialRedraws_DoNotGetDarker (ShadowStyles first, ShadowStyles second)
+    {
+        using IApplication app = Application.Create ();
+        app.Init (DriverRegistry.Names.ANSI);
+        app.Driver!.SetScreenSize (20, 8);
+        using Runnable runnable = new ();
+        runnable.SetScheme (new Scheme (new Attribute (Color.White, Color.BrightBlue)));
+        View view1 = new () { X = 2, Y = 1, Width = 10, Height = 5, Text = "0", ShadowStyle = first };
+        View view2 = new () { X = 4, Y = 1, Width = 8, Height = 5, Text = "0", ShadowStyle = second };
+        runnable.Add (view1, view2);
+        app.Begin (runnable);
+        app.LayoutAndDraw ();
+        Attribute? expected = app.Driver.Contents! [3, 11].Attribute;
+
+        foreach (View view in new [] { view1, view2, view1, view2 })
+        {
+            view.Text += "1";
+            app.LayoutAndDraw ();
+
+            Assert.Equal (expected, app.Driver.Contents! [3, 11].Attribute);
+        }
+    }
 }
