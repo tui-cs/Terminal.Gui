@@ -238,4 +238,139 @@ public class SubViewOnlyRedrawTests : TestDriverBase
         parent.Dispose ();
         driver.Dispose ();
     }
+
+    // Claude Code - claude-opus-5-6
+    /// <summary>
+    ///     Two bordered SubViews share an edge, and the SuperView joins their lines. Redrawing only one of them must not
+    ///     lose the junctions.
+    /// </summary>
+    [Theory]
+    [InlineData (true)]
+    [InlineData (false)]
+    public void JoinedBorders_OneSubViewTextChanges_KeepsJunctions (bool changeTop)
+    {
+        using IApplication app = Application.Create ();
+        app.Init (DriverRegistry.Names.ANSI);
+        app.Driver!.SetScreenSize (6, 5);
+        using Runnable runnable = new ();
+        View top = new () { Width = 6, Height = 3, Text = "a", BorderStyle = LineStyle.Single, SuperViewRendersLineCanvas = true };
+        View bottom = new () { Y = 2, Width = 6, Height = 3, Text = "b", BorderStyle = LineStyle.Single, SuperViewRendersLineCanvas = true };
+        runnable.Add (top, bottom);
+        app.Begin (runnable);
+        app.LayoutAndDraw ();
+        string expected = app.Driver.ToString ();
+        Assert.Contains ("├────┤", expected);
+
+        (changeTop ? top : bottom).Text = "c";
+        app.LayoutAndDraw ();
+
+        Assert.Equal (expected.Replace (changeTop ? "a" : "b", "c"), app.Driver.ToString ());
+    }
+
+    // Claude Code - claude-opus-5-6
+    /// <summary>A <see cref="Line"/> that joins its SuperView's border keeps its junctions when only a peer changes.</summary>
+    [Fact]
+    public void JoinedLine_PeerTextChanges_KeepsJunctions ()
+    {
+        using IApplication app = Application.Create ();
+        app.Init (DriverRegistry.Names.ANSI);
+        app.Driver!.SetScreenSize (6, 5);
+        using Runnable runnable = new () { BorderStyle = LineStyle.Single };
+        Label label = new () { Width = 2, Text = "a" };
+        Line line = new () { X = -1, Y = 1, Width = Dim.Fill () + 1 };
+        runnable.Add (label, line);
+        app.Begin (runnable);
+        app.LayoutAndDraw ();
+        string expected = app.Driver.ToString ();
+        Assert.Contains ("├────┤", expected);
+
+        label.Text = "c";
+        app.LayoutAndDraw ();
+
+        Assert.Equal (expected.Replace ("a", "c"), app.Driver.ToString ());
+    }
+
+    // Claude Code - claude-opus-5-6
+    /// <summary>Joined views inside a clean joined view keep their junctions when a peer of that view changes.</summary>
+    [Fact]
+    public void JoinedBorders_NestedInCleanView_KeepsJunctions ()
+    {
+        using IApplication app = Application.Create ();
+        app.Init (DriverRegistry.Names.ANSI);
+        app.Driver!.SetScreenSize (9, 5);
+        using Runnable runnable = new ();
+        View clean = new () { Width = 5, Height = 5, BorderStyle = LineStyle.Single, SuperViewRendersLineCanvas = true };
+        View nested = new () { X = -1, Y = 1, Width = 5, Height = 1, BorderStyle = LineStyle.Single, SuperViewRendersLineCanvas = true };
+        nested.Border.Thickness = new Thickness (0, 1, 0, 0);
+        clean.Add (nested);
+        View peer = new () { X = 4, Width = 5, Height = 5, Text = "b", BorderStyle = LineStyle.Single, SuperViewRendersLineCanvas = true };
+        runnable.Add (clean, peer);
+        app.Begin (runnable);
+        app.LayoutAndDraw ();
+        string expected = app.Driver.ToString ();
+        Assert.Contains ("├───┤", expected);
+
+        peer.Text = "c";
+        app.LayoutAndDraw ();
+
+        Assert.Equal (expected.Replace ("b", "c"), app.Driver.ToString ());
+    }
+
+    // Claude Code - claude-opus-5-6
+    /// <summary>A clean view that cancels drawing its SubViews also keeps their lines hidden when a peer changes.</summary>
+    [Fact]
+    public void JoinedBorders_CleanViewCancelsDrawingSubViews_StaysCancelled ()
+    {
+        using IApplication app = Application.Create ();
+        app.Init (DriverRegistry.Names.ANSI);
+        app.Driver!.SetScreenSize (11, 5);
+        using Runnable runnable = new ();
+        View clean = new () { Width = 6, Height = 5, BorderStyle = LineStyle.Single, SuperViewRendersLineCanvas = true };
+        View nested = new () { Width = 3, Height = 3, BorderStyle = LineStyle.Single, SuperViewRendersLineCanvas = true };
+        clean.Add (nested);
+        clean.DrawingSubViews += (_, e) => e.Cancel = true;
+        View peer = new () { X = 5, Width = 6, Height = 5, Text = "b", BorderStyle = LineStyle.Single, SuperViewRendersLineCanvas = true };
+        runnable.Add (clean, peer);
+        app.Begin (runnable);
+        app.LayoutAndDraw ();
+        string expected = app.Driver.ToString ();
+        Assert.Contains ("│    │b", expected);
+
+        peer.Text = "c";
+        app.LayoutAndDraw ();
+
+        Assert.Equal (expected.Replace ("b", "c"), app.Driver.ToString ());
+    }
+
+    // Claude Code - claude-opus-5-6
+    /// <summary>
+    ///     The hidden part of a SubView that is larger than its clean, transparent SuperView does not stop a view behind from
+    ///     drawing there.
+    /// </summary>
+    [Fact]
+    public void JoinedBorders_CleanTransparentViewWithOversizedSubView_DoesNotHideViewBehind ()
+    {
+        using IApplication app = Application.Create ();
+        app.Init (DriverRegistry.Names.ANSI);
+        app.Driver!.SetScreenSize (12, 3);
+        using Runnable runnable = new ();
+        View behind = new () { Width = 12, Height = 3, Text = "aaaaaaaaaaaa\naaaaaaaaaaaa\naaaaaaaaaaaa" };
+        View clean = new () { Width = 4, Height = 3, SuperViewRendersLineCanvas = true };
+        clean.ViewportSettings |= ViewportSettingsFlags.Transparent;
+        View oversized = new () { Width = 10, Height = 3, BorderStyle = LineStyle.Single, SuperViewRendersLineCanvas = true };
+        clean.Add (oversized);
+        View outer = new () { Width = 12, Height = 3, SuperViewRendersLineCanvas = true };
+        outer.ViewportSettings |= ViewportSettingsFlags.Transparent;
+        outer.Add (clean);
+        runnable.Add (behind, outer);
+        app.Begin (runnable);
+        app.LayoutAndDraw ();
+        string expected = app.Driver.ToString ();
+        Assert.Contains ("aaaaa", expected.Split (Environment.NewLine) [1]);
+
+        behind.Text = behind.Text.Replace ("a", "b");
+        app.LayoutAndDraw ();
+
+        Assert.Equal (expected.Replace ("a", "b"), app.Driver.ToString ());
+    }
 }

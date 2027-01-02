@@ -12,6 +12,10 @@ public partial class View
     ///     SuperView. If <see langword="false"/> (the default) this View's <see cref="OnDrawingAdornments"/> method will
     ///     be called to render the borders.
     /// </summary>
+    /// <remarks>
+    ///     If <see langword="true"/>, this View supplies its lines each time its SuperView is drawn, even if this View does not
+    ///     need to be drawn, so that lines joined with other SubViews keep their junctions.
+    /// </remarks>
     public virtual bool SuperViewRendersLineCanvas { get; set; } = false;
 
     /// <summary>

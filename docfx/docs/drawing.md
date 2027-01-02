@@ -68,6 +68,8 @@ When `View.Draw()` is called on a view that has <xref:Terminal.Gui.ViewBase.View
 9. **Cache Clip for Margin** — If the <xref:Terminal.Gui.ViewBase.Margin> has a shadow, the current clip is cached for the second-pass shadow render.
 10. **DrawComplete & Clip Exclusion** — Raises `DrawComplete`. For opaque views, the entire frame is excluded from the clip. For transparent views, only the actually-drawn cells are excluded. This ensures later-drawn (lower-Z) views don't overwrite this view's content.
 
+A SubView with `SuperViewRendersLineCanvas = true` takes part even when neither flag is set. It only supplies its lines (its adornments, its joined SubViews, and <xref:Terminal.Gui.Views.Line> content) so that the SuperView can join them; its text and other content are not redrawn.
+
 ### Peer-View Draw Loop
 
 The static `View.Draw(views, force)` method orchestrates drawing a set of peer views (views sharing the same SuperView):
@@ -316,7 +318,7 @@ When lines of different styles intersect, the canvas selects the appropriate mix
 
 Every <xref:Terminal.Gui.ViewBase.View> has its own `LineCanvas`. During drawing, the framework merges canvases so that lines from different views auto-join seamlessly.
 
-When `SuperViewRendersLineCanvas` is `true` on a SubView, its lines are merged into the SuperView's canvas via `LineCanvas.Merge()`. All lines then participate in a single intersection-resolution pass. This is how adjacent tab headers, nested frames, and other multi-view border compositions achieve connected line art.
+When `SuperViewRendersLineCanvas` is `true` on a SubView, its lines are merged into the SuperView's canvas via `LineCanvas.Merge()`. All lines then participate in a single intersection-resolution pass. This is how adjacent tab headers, nested frames, and other multi-view border compositions achieve connected line art. In a partial redraw, SubViews that do not need drawing supply their lines again, so the junctions are kept when only one of the joined views changes.
 
 SubViews that render their own `LineCanvas` independently (the default) are composited using a painters' algorithm during `View.RenderLineCanvas()`. Higher-Z views take priority; lower-Z cells only render if they provide richer junctions.
 
