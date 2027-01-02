@@ -315,4 +315,62 @@ public class SubViewOnlyRedrawTests : TestDriverBase
 
         Assert.Equal (expected.Replace ("b", "c"), app.Driver.ToString ());
     }
+
+    // Claude Code - claude-opus-5-6
+    /// <summary>A clean view that cancels drawing its SubViews also keeps their lines hidden when a peer changes.</summary>
+    [Fact]
+    public void JoinedBorders_CleanViewCancelsDrawingSubViews_StaysCancelled ()
+    {
+        using IApplication app = Application.Create ();
+        app.Init (DriverRegistry.Names.ANSI);
+        app.Driver!.SetScreenSize (11, 5);
+        using Runnable runnable = new ();
+        View clean = new () { Width = 6, Height = 5, BorderStyle = LineStyle.Single, SuperViewRendersLineCanvas = true };
+        View nested = new () { Width = 3, Height = 3, BorderStyle = LineStyle.Single, SuperViewRendersLineCanvas = true };
+        clean.Add (nested);
+        clean.DrawingSubViews += (_, e) => e.Cancel = true;
+        View peer = new () { X = 5, Width = 6, Height = 5, Text = "b", BorderStyle = LineStyle.Single, SuperViewRendersLineCanvas = true };
+        runnable.Add (clean, peer);
+        app.Begin (runnable);
+        app.LayoutAndDraw ();
+        string expected = app.Driver.ToString ();
+        Assert.Contains ("│    │b", expected);
+
+        peer.Text = "c";
+        app.LayoutAndDraw ();
+
+        Assert.Equal (expected.Replace ("b", "c"), app.Driver.ToString ());
+    }
+
+    // Claude Code - claude-opus-5-6
+    /// <summary>
+    ///     The hidden part of a SubView that is larger than its clean, transparent SuperView does not stop a view behind from
+    ///     drawing there.
+    /// </summary>
+    [Fact]
+    public void JoinedBorders_CleanTransparentViewWithOversizedSubView_DoesNotHideViewBehind ()
+    {
+        using IApplication app = Application.Create ();
+        app.Init (DriverRegistry.Names.ANSI);
+        app.Driver!.SetScreenSize (12, 3);
+        using Runnable runnable = new ();
+        View behind = new () { Width = 12, Height = 3, Text = "aaaaaaaaaaaa\naaaaaaaaaaaa\naaaaaaaaaaaa" };
+        View clean = new () { Width = 4, Height = 3, SuperViewRendersLineCanvas = true };
+        clean.ViewportSettings |= ViewportSettingsFlags.Transparent;
+        View oversized = new () { Width = 10, Height = 3, BorderStyle = LineStyle.Single, SuperViewRendersLineCanvas = true };
+        clean.Add (oversized);
+        View outer = new () { Width = 12, Height = 3, SuperViewRendersLineCanvas = true };
+        outer.ViewportSettings |= ViewportSettingsFlags.Transparent;
+        outer.Add (clean);
+        runnable.Add (behind, outer);
+        app.Begin (runnable);
+        app.LayoutAndDraw ();
+        string expected = app.Driver.ToString ();
+        Assert.Contains ("aaaaa", expected.Split (Environment.NewLine) [1]);
+
+        behind.Text = behind.Text.Replace ("a", "b");
+        app.LayoutAndDraw ();
+
+        Assert.Equal (expected.Replace ("a", "b"), app.Driver.ToString ());
+    }
 }

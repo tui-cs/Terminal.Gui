@@ -255,7 +255,7 @@ public partial class View // Drawing APIs
         if (InternalSubViews.Any (v => v is { Visible: true, SuperViewRendersLineCanvas: true }))
         {
             // The SubViews are clean too, so only those that supply lines do anything.
-            DrawSubViews (context);
+            DrawSubViewsClipped (context, true);
         }
 
         if (ContentIsLines)
@@ -273,11 +273,12 @@ public partial class View // Drawing APIs
     ///     <see cref="DoDrawComplete"/> would then prevent the views behind from drawing there.
     /// </remarks>
     /// <param name="context">The shared draw context.</param>
-    private void DrawSubViewsClipped (DrawContext context)
+    /// <param name="evenIfClean">Whether to draw the SubViews even if none of them needs to be drawn.</param>
+    private void DrawSubViewsClipped (DrawContext context, bool evenIfClean = false)
     {
         if (GetClip () is not { } clip || InternalSubViews.All (v => !v.Visible || Viewport.Contains (v.Frame)))
         {
-            DoDrawSubViews (context);
+            DoDrawSubViews (context, evenIfClean);
 
             return;
         }
@@ -285,7 +286,7 @@ public partial class View // Drawing APIs
         // Get the bounds first; drawing the SubViews removes their areas from the clip.
         Rectangle visible = clip.GetBounds ();
         DrawContext subViewsContext = new ();
-        DoDrawSubViews (subViewsContext);
+        DoDrawSubViews (subViewsContext, evenIfClean);
         subViewsContext.ClipDrawnRegion (visible);
         context.AddDrawnRegion (subViewsContext.GetDrawnRegion ());
     }
@@ -689,9 +690,9 @@ public partial class View // Drawing APIs
 
     #region DrawSubViews
 
-    internal void DoDrawSubViews (DrawContext? context = null)
+    internal void DoDrawSubViews (DrawContext? context = null, bool evenIfClean = false)
     {
-        if (!NeedsDraw || OnDrawingSubViews (context))
+        if ((!NeedsDraw && !evenIfClean) || OnDrawingSubViews (context))
         {
             return;
         }
@@ -710,7 +711,7 @@ public partial class View // Drawing APIs
             return;
         }
 
-        if (!SubViewNeedsDraw)
+        if (!SubViewNeedsDraw && !evenIfClean)
         {
             return;
         }
