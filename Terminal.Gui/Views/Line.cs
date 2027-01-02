@@ -250,6 +250,9 @@ public class Line : View, IOrientation
     #endregion
 
     /// <inheritdoc/>
+    internal override bool ContentIsLines => true;
+
+    /// <inheritdoc/>
     /// <remarks>
     ///     This method adds the line to the LineCanvas for rendering.
     ///     The actual rendering is performed by the parent view through <see cref="View.RenderLineCanvas"/>.

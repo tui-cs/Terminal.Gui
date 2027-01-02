@@ -92,12 +92,10 @@ public partial class View // Drawing APIs
     }
 
     /// <summary>
-    ///     Gets whether clean SubViews that share their line canvases must regenerate their borders during drawing.
+    ///     Gets whether this view's content is only lines that it adds to its <see cref="LineCanvas"/>, as <see cref="Line"/>
+    ///     does. Such content is added again when a clean view must supply its lines to its SuperView.
     /// </summary>
-    /// <remarks>
-    ///     Adornments and line canvases are drawn without redrawing clean content or traversing clean SubViews.
-    /// </remarks>
-    internal virtual bool RedrawsCleanSubViewBorders => false;
+    internal virtual bool ContentIsLines => false;
 
     /// <summary>
     ///     Draws the view if it needs to be drawn.
@@ -107,8 +105,8 @@ public partial class View // Drawing APIs
     ///         The view will only be drawn if it is visible, and has any of <see cref="NeedsDraw"/>,
     ///         <see cref="SubViewNeedsDraw"/>,
     ///         or <see cref="NeedsLayout"/> set.
-    ///         A SuperView may also require clean views that share their line canvases to regenerate their borders
-    ///         without redrawing content, so partial redraws can compose complete borders.
+    ///         A clean view with <see cref="SuperViewRendersLineCanvas"/> set also supplies its lines when its SuperView is
+    ///         drawn, without redrawing other content, so partial redraws keep the junctions between joined lines.
     ///     </para>
     ///     <para>
     ///         See the View Drawing Deep Dive for more information:
@@ -137,11 +135,11 @@ public partial class View // Drawing APIs
         // ClearViewport/DrawText/DrawContent so child-only invalidations stay narrow.
         bool needsDrawSelf = NeedsDraw;
 
-        // A SuperView can require complete border contributions even from clean SubViews.
-        // Rebuild those contributions without invalidating or visiting clean content.
-        bool redrawCleanBorder = SuperViewRendersLineCanvas && SuperView is { RedrawsCleanSubViewBorders: true } && !NeedsDraw && !SubViewNeedsDraw;
+        // The SuperView joins the lines of all its SubViews, so it needs them even from clean SubViews.
+        // Supply them without invalidating or redrawing clean content.
+        bool onlySupplyLines = SuperViewRendersLineCanvas && SuperView is { } && !NeedsDraw && !SubViewNeedsDraw;
 
-        if (NeedsDraw || SubViewNeedsDraw || redrawCleanBorder)
+        if (NeedsDraw || SubViewNeedsDraw || onlySupplyLines)
         {
             // ------------------------------------
             // Draw the Border and Padding Adornments.
@@ -176,10 +174,14 @@ public partial class View // Drawing APIs
 
             // ------------------------------------
             // Draw the SubViews first (order matters: SubViews, Text, Content)
-            // redrawCleanBorder is a snapshot taken BEFORE DoDrawAdornments, which calls Border.View.SetNeedsDraw ()
+            // onlySupplyLines is a snapshot taken BEFORE DoDrawAdornments, which calls Border.View.SetNeedsDraw ()
             // and thereby sets SubViewNeedsDraw on this view. The snapshot (not SubViewNeedsDraw) is what
             // keeps clean views from drawing their SubViews.
-            if (SubViewNeedsDraw && !redrawCleanBorder)
+            if (onlySupplyLines)
+            {
+                SupplySubViewLines (context);
+            }
+            else if (SubViewNeedsDraw)
             {
                 Trace.Draw (this.ToIdentifyingString (), "SubViews");
                 DrawSubViewsClipped (context);
@@ -215,7 +217,7 @@ public partial class View // Drawing APIs
 
             // ------------------------------------
             // Border-only passes must not indicate that clean content was redrawn.
-            if (!redrawCleanBorder)
+            if (!onlySupplyLines)
             {
                 (Border.View as BorderView)?.AdvanceDrawIndicator ();
             }
@@ -241,6 +243,25 @@ public partial class View // Drawing APIs
         // When DoDrawComplete returns, Driver.Clip has been updated to exclude this view's area.
         // The next view drawn (earlier in Z-order, typically a peer view or the SuperView) will see
         // a clip with "holes" where this view (and any SubViews drawn before it) are located.
+    }
+
+    /// <summary>
+    ///     Adds the lines of this clean view's SubViews, and of its content if <see cref="ContentIsLines"/>, to its
+    ///     <see cref="LineCanvas"/>. Nothing else is drawn.
+    /// </summary>
+    /// <param name="context">The shared draw context.</param>
+    private void SupplySubViewLines (DrawContext context)
+    {
+        if (InternalSubViews.Any (v => v is { Visible: true, SuperViewRendersLineCanvas: true }))
+        {
+            // The SubViews are clean too, so only those that supply lines do anything.
+            DrawSubViews (context);
+        }
+
+        if (ContentIsLines)
+        {
+            DoDrawContent (context);
+        }
     }
 
     /// <summary>
